@@ -3,12 +3,13 @@
 # phase 2; then copies the small outputs to the results folder. Light CPU; runs at idle priority.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../../.." && pwd); cd "$ROOT"
+[ -f crates/unicorn-slam-bench/scripts/paths.local.env ] && set -a && . crates/unicorn-slam-bench/scripts/paths.local.env && set +a
 S=crates/unicorn-slam-bench/scripts/real1111_stack
 P1=crates/unicorn-slam-bench/scripts/real1111
-PY="chrt -i 0 taskset -c 28-31 /home/js/miniforge3/envs/hmclab62/bin/python -B"
+PY="chrt -i 0 taskset -c 28-31 ${PY:-python3} -B"
 D=data/real_1111/phase2_stack
 F=$D/final
-RES=/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-15-stack-localizers-real
+RES=${UR_RESULTS:-results}/2026-11-15-stack-localizers-real
 export PYTHONDONTWRITEBYTECODE=1
 M=$D/carto/maps
 # per-scan CSVs in the phase-1 format

@@ -10,8 +10,11 @@ import argparse, glob, json, os
 import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.spatial.transform import Rotation as R
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import ur_paths  # noqa: E402
 
-RAW = '/home/js/imu_odometry/data/real/1111/raw'
+RAW = ur_paths.REAL1111_RAW
 BASE_IN_V = (-0.266, 0.033)
 
 

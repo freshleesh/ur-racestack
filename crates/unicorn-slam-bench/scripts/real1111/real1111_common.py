@@ -1,6 +1,6 @@
 """Shared constants and helpers for the real 1111 localization evaluation.
 
-Frames (map README, /home/js/unicorn_rust_project/unicorn-rs/data/maps/kd_1111_v1_real/README.md):
+Frames (map README, data/maps/kd_1111_v1_real/README.md):
 - map: GLIM map frame of the GT; the 2D map is its xy plane.
 - V: MicroStrain IMU frame rotated 180 deg about z (x forward, y left, origin at the IMU).
   GT pose of V = GT pose of the IMU * Rz(pi).
@@ -17,13 +17,16 @@ import os
 import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.spatial.transform import Rotation as R
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import ur_paths  # noqa: E402
 
-RAW = '/home/js/imu_odometry/data/real/1111/raw'
-MAP_DIR = '/home/js/unicorn_rust_project/unicorn-rs/data/maps/kd_1111_v1_real'
+RAW = ur_paths.REAL1111_RAW
+MAP_DIR = os.path.join(ur_paths.REPO, 'data', 'maps', 'kd_1111_v1_real')
 MAP_YAML = os.path.join(MAP_DIR, 'kd_1111_v1_real.yaml')
-MAP_NUMBERS = '/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-14-real-room-map/numbers.json'
-DATA = '/home/js/unicorn_rust_project/unicorn-rs/data/real_1111'
-RESULTS = '/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-14-real-localization-eval'
+MAP_NUMBERS = os.path.join(ur_paths.RESULTS, '2026-11-14-real-room-map', 'numbers.json')
+DATA = os.path.join(ur_paths.REPO, 'data', 'real_1111')
+RESULTS = os.path.join(ur_paths.RESULTS, '2026-11-14-real-localization-eval')
 
 # Joint fit over the slow runs (numbers.json extrinsic.joint_slow).
 TAU_S = -0.028182782177908457

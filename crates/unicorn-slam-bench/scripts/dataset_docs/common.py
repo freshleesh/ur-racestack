@@ -1,12 +1,16 @@
-"""Shared helpers for the dataset documentation figures (xavis data-index)."""
+"""Shared helpers for the dataset documentation figures."""
 import json
+import os
+import sys  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import ur_paths  # noqa: E402
 import numpy as np
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import matplotlib.image as mpimg
 
-STACK = '/home/js/unicorn_rust_project/unicorn-racing-stack/stack_master/maps'
+STACK = os.path.join(ur_paths.STACK, 'stack_master', 'maps')
 SELFSIM_S = [(40.0, 52.0), (60.0, 68.0)]   # RESULTS §8.12: most self-similar sections, real map
 plt.rcParams.update({'font.size': 9, 'figure.dpi': 110,
                      'font.family': ['NanumGothic', 'DejaVu Sans'], 'axes.unicode_minus': False})

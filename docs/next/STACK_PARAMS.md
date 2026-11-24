@@ -1,6 +1,6 @@
 # UNICORN racing stack: parameter census (baseline)
 
-Root: `/home/js/unicorn_rust_project/unicorn-racing-stack` (abbreviated `$S`). Read only.
+Root: `../unicorn-racing-stack` (abbreviated `$S`). Read only.
 Pipeline = `stack_master/launch/race.launch.xml` + `base_system.launch.xml`, sim, `ot_planner:=lane_change` (default).
 Counted: parameters that are **declared and read** by a node in that pipeline (yaml, launch `<param>`, or `declare_parameter` default in code).
 Not counted: hard-coded constants that are not ROS parameters (listed at the end), and parameters that are declared but never read.

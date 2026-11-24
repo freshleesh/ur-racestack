@@ -53,7 +53,7 @@ self-similar track it then refuses ambiguous solutions and keeps trying every se
 ## Measured on real data (2026-11-14, Learning_based_io, 38 runs)
 
 Offline evaluation on the real car's recordings (2026-11-11) with a 2D map of the real room built from the same data
-(`data/maps/kd_1111_v1_real/`). Results, runner and commands: `/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-14-real-localization-eval/` (`run.md`, `tables.md`);
+(`data/maps/kd_1111_v1_real/`). Results, runner and commands: `$UR_RESULTS/2026-11-14-real-localization-eval/` (`run.md`, `tables.md`);
 runner `crates/unicorn-slam-bench/examples/real_loc.rs`, scripts `crates/unicorn-slam-bench/scripts/real1111/`.
 
 | configuration | position error median / p95 | heading p95 | time lost (> 0.3 m) |
@@ -78,7 +78,7 @@ runner `crates/unicorn-slam-bench/examples/real_loc.rs`, scripts `crates/unicorn
 ### Real-car configuration (2026-11-14, phase 2): `ros/config/slam_real_car.yaml`
 
 Same 38 runs and metrics. Results and commands:
-`/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-14-real-car-config/` (`run.md`, `summary.md`).
+`$UR_RESULTS/2026-11-14-real-car-config/` (`run.md`, `summary.md`).
 "Identified gains": the car's system identification (HMCLab_Isaac62 `sysid/`): 3059 / 3176 / 3500 ERPM per m/s for
 the taped / normal / slick tires (`vesc.yaml`: 3447.54), steering angle = 1.462 (servo - 0.4394) rad, 65 ms actuator.
 
@@ -145,7 +145,7 @@ With `slam_node` rebuilt on 2026-11-15 (`ros/slam_install.sh`; until then the ne
 the node starts with the file (its command line ends with `--params-file .../slam_real_car_sim.yaml`; it subscribes to
 `/imu/data`, which only the file asks for), logs no error or warning and finishes cleanly. Map `f`, 90 s, live
 (`SLAM=1 HMCLab_Isaac62/scripts/ros2/run_with_unicorn_stack.sh f 90`), position error over the whole run as
-`slam_live_monitor.py` computes it; results in `/mnt/ext/ryu2/research/racing-isaac-sim/results/2026-11-15-scan-fix-rerun/`:
+`slam_live_monitor.py` computes it; results in `<racing-isaac-sim results>/2026-11-15-scan-fix-rerun/`:
 
 | simulated scan | `slam_node` configuration | runs | position p95 / max [m] | heading p95 [deg] | wall contacts |
 |---|---|---|---|---|---|
@@ -156,7 +156,7 @@ the node starts with the file (its command line ends with `--params-file .../sla
 
 * Both configurations jumped 0.6-3 m along the track on map `f`'s top straight and at the left straight's entry. Not a
   pixel-staircase artefact: smooth walls and perfect odometry jump as well
-  (`/mnt/ext/ryu2/research/racing-isaac-sim/results/2026-11-15-smooth-walls/`). Cause (RESULTS §8.14): Cartographer's 15 m
+  (`<racing-isaac-sim results>/2026-11-15-smooth-walls/`). Cause (RESULTS §8.14): Cartographer's 15 m
   constraint-distance gate measured each scan's distance from the frozen map's submap origin, and a map loaded from a ROS
   `.yaml` is one submap at the map origin (0, 0), so the 41 % of map `f`'s lap farther than 15 m from it never got a
   frozen-map constraint. About 4 s into that stretch the trimmer left 1-3 old (biased) constraints, and the next
@@ -169,7 +169,7 @@ the node starts with the file (its command line ends with `--params-file .../sla
   extends beyond 15 m of its origin (27 of the 38 runs drive there), so the fix matters on the car; keep the default.
   Still open in the simulator, separate from this: with the real-car copy the front end drifts on the straights while the
   slip gate is closed (16-76 % of the driving time in the replays). Results:
-  `/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-15-slam-jumps/`.
+  `$UR_RESULTS/2026-11-15-slam-jumps/`.
 * In corners the real-car configuration's pose is as good as the default's (cross-track -1.5 to -2 cm). What differs is
   the published twist: the gyro yaw rate (default: the steering-derived `/vesc/odom` yaw rate, 1.08-1.10x the true one in
   this simulator) and the speed in odometry units. With it unicorn-next touched the walls in the three tightest corners
@@ -178,7 +178,7 @@ the node starts with the file (its command line ends with `--params-file .../sla
   80 ms, 46-95 % of the time (the true yaw rate lags the commanded-steering yaw rate by ~64 ms in this simulator) and takes
   the three tightest corners ~5 cm closer to the wall. Corner passes within 5 cm of the wall: 66 of 214 with the
   identification on, 0 of 60 with `zoo_driver:=next+delay_id=false`; laps 15.3-15.7 s vs 13.7-14.7 s. One option at a
-  time, 42 runs: `/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-15-real-car-config-in-sim/`; next's
+  time, 42 runs: `$UR_RESULTS/2026-11-15-real-car-config-in-sim/`; next's
   `docs/next/REAL_CAR.md` §2.6.
 * The floor mask (-45..+90 deg, < 5 m) also drops the walls of a narrow track that lie in that band; in the S-section of
   map `f` the heading went off by 35-44 deg three times. Without the mask, `--scan-like-real` scans lost the default

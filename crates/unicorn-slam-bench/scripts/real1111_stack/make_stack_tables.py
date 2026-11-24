@@ -12,9 +12,12 @@ import argparse
 import csv
 import json
 import os
+import sys
 from collections import defaultdict
 
-RES = '/mnt/ext/ryu2/research/racing-2d-localization/results'
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import ur_paths  # noqa: E402
+RES = ur_paths.RESULTS
 P1 = os.path.join(RES, '2026-11-14-real-localization-eval')
 RC = os.path.join(RES, '2026-11-14-real-car-config')
 SETS = ['all', 'group:slow', 'group:fast', 'group:very_fast', 'group:overshoot', 'group:launch', 'group:spin',

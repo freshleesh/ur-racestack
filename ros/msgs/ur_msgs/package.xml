@@ -4,7 +4,7 @@
   <name>ur_msgs</name>
   <version>0.0.0</version>
   <description>UNICORN racing messages (renamed copy of f110_msgs; same fields)</description>
-  <maintainer email="164000256+jeongsang-ryu@users.noreply.github.com">HMCL</maintainer>
+  <maintainer email="none@none.invalid">UNICORN Racing</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>

@@ -3,8 +3,9 @@
 # Usage: evaluate_phase2.sh <out dir> <sweep base variant, e.g. C-E>
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../../.." && pwd); cd "$ROOT"
+[ -f crates/unicorn-slam-bench/scripts/paths.local.env ] && set -a && . crates/unicorn-slam-bench/scripts/paths.local.env && set +a
 S=crates/unicorn-slam-bench/scripts/real1111
-PY=${PY:-/home/js/miniforge3/envs/hmclab62/bin/python}
+PY=${PY:-python3}
 export PYTHONDONTWRITEBYTECODE=1
 OUTD=$1; BEST=${2:-C-E}
 RUNS=data/real_1111/runs

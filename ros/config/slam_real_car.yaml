@@ -1,7 +1,7 @@
 # unicorn-slam slam_node on the real car (SRX_R_1), proposed from the offline evaluation on the
 # real recordings of 2026-11-11 (38 runs, GLIM ground truth):
-#   /mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-14-real-car-config/ (run.md)
-#   /mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-14-real-localization-eval/
+#   $UR_RESULTS/2026-11-14-real-car-config/ (run.md)
+#   $UR_RESULTS/2026-11-14-real-localization-eval/
 # Not validated live on the car yet. The simulator launch (race_sim_slam.launch.xml) does not
 # load this file; every parameter below defaults to the simulator behaviour in slam_node.
 #

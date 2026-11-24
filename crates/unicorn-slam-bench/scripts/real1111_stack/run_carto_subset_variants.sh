@@ -4,8 +4,9 @@
 # (diagnostic, not the car) the scan stamps corrected by the measured 28.18 ms.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../../../.." && pwd); cd "$ROOT"
+[ -f crates/unicorn-slam-bench/scripts/paths.local.env ] && set -a && . crates/unicorn-slam-bench/scripts/paths.local.env && set +a
 S=crates/unicorn-slam-bench/scripts/real1111_stack
-PY=/home/js/miniforge3/envs/hmclab62/bin/python
+PY=${PY:-python3}
 D=data/real_1111/phase2_stack
 RUNS="slow_2 fast_2 very_fast_normal_2 overshoot_2 launch_2 launch_slick_2 spin_normal_1 spin_slick_1 donut_normal_2 donut_slick_1"
 L="taskset -c 28-31 nice -n 19 $PY -B"

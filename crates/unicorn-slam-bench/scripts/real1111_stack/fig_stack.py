@@ -29,7 +29,9 @@ plt.rcParams.update({
     'axes.edgecolor': '#c3c2b7', 'axes.labelcolor': '#52514e', 'xtick.color': '#52514e', 'ytick.color': '#52514e',
     'text.color': '#0b0b0b', 'axes.grid': True, 'grid.color': '#e1e0d9', 'grid.linewidth': 0.8,
     'axes.spines.top': False, 'axes.spines.right': False, 'legend.frameon': False, 'lines.linewidth': 1.6})
-RES = '/mnt/ext/ryu2/research/racing-2d-localization/results'
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+import ur_paths  # noqa: E402
+RES = ur_paths.RESULTS
 SERIES = [('carto', 'stack Cartographer, 6-run map (raw scans + VESC IMU)', '#2a78d6'),
           ('carto-map1', 'stack Cartographer, 1-run map', '#eb6834'),
           ('stack-pf', 'stack particle filter (raw scans + /vesc/odom)', '#1baf7a'),

@@ -934,7 +934,7 @@ The real-data lost time is one high-grip donut run, lost with either setting (a 
 failure). Remaining, not this cause: relocalizations confirmed onto a left-straight look-alike
 by the two-step check (1 live run, 1 replay, ~3 m); with the real-car configuration in Isaac, front-end
 drift while the slip gate is closed and jumps of young trajectories after relocalization
-restarts. Results: `/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-15-slam-jumps/`.
+restarts. Results: `$UR_RESULTS/2026-11-15-slam-jumps/`.
 
 ## 9. Not done / open
 

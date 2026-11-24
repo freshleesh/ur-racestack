@@ -22,7 +22,7 @@ planner: the driven path plus 1 m on each side. The room has no physical track b
 - `unicorn-slam`, `io::rosmap::load_ros_map`. It rejects a non-zero origin yaw, and this map's origin yaw is 0.
 
 Figures, every number below and the run notes are in
-`/mnt/ext/ryu2/research/racing-2d-localization/results/2026-11-14-real-room-map/`, with `numbers.json`
+`$UR_RESULTS/2026-11-14-real-room-map/`, with `numbers.json`
 and `run.md`.
 
 ## Frame, and how to pair the map with the GT
@@ -48,10 +48,10 @@ and `run.md`.
 
 ## How it was built
 
-The script is `/home/js/unicorn_rust_project/scripts/build_real_room_map.py`, with stages `calib`,
+The script is `build_real_room_map.py` (lab-internal, not in this repo), with stages `calib`,
 `map`, `pcd`, `eval`, `figs` and `report`. It reads two inputs:
 
-- `/home/js/imu_odometry/data/real/1111/raw/<run>.npz`: scans at 40 Hz with 1081 beams, and `gt` at 10 Hz.
+- `$UR_REAL1111_RAW/<run>.npz`: scans at 40 Hz with 1081 beams, and `gt` at 10 Hz.
 - The 3D prior map `track/kd_1111_v1/kd_1111_v1.pcd`.
 
 The bags were not needed.
@@ -247,8 +247,8 @@ on its speed:
 ## Reproduce
 
 ```
-cd /home/js/unicorn_rust_project/scripts
-PYTHONDONTWRITEBYTECODE=1 /home/js/miniforge3/envs/hmclab62/bin/python build_real_room_map.py \
+cd <folder with build_real_room_map.py>
+PYTHONDONTWRITEBYTECODE=1 python build_real_room_map.py \
     --stage all --work <scratch folder> --nproc 14
 ```
 

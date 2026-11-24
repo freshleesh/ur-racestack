@@ -13,6 +13,7 @@ __pycache__/
 
 # 파이썬 환경과 캐시
 baseline/.env/
+baseline/.range_libc/
 .venv/
 venv/
 zoo/learn/.*/
@@ -22,8 +23,8 @@ zoo/cache/
 data/real_1111/
 zoo/learn/data/
 results/
-baseline/fixtures/*.bin
 *.bin
+!baseline/fixtures/pf_rays.bin
 *.pbstream
 *.bag
 *.mcap
@@ -35,3 +36,7 @@ baseline/fixtures/*.bin
 # 에이전트 시작 안내 (이 컴퓨터에만 맞는 경로가 들어 있다)
 CLAUDE.md
 .claude/
+
+# 손으로 만든 백업과 이 컴퓨터만의 경로 설정
+*.bak-*
+crates/unicorn-slam-bench/scripts/paths.local.env

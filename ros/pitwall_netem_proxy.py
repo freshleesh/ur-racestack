@@ -7,7 +7,7 @@ at intervals (WiFi dropout: nothing passes, TCP backs up). Reading the car side 
 fast as the cap allows is what makes the bridge's latest-wins slots drop frames, exactly
 as a slow radio link would.
 
-  ros/pitwall_netem_proxy.py --listen 127.0.0.1:7401 --target 192.168.1.20:7400 \
+  ros/pitwall_netem_proxy.py --listen 127.0.0.1:7401 --target 192.0.2.20:7400 \
       --delay-ms 80 --jitter-ms 30 --rate-kbps 400 --outage-every 30 --outage-s 2
   ur-pitwall --connect 127.0.0.1:7401
 """

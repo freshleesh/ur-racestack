@@ -22,7 +22,7 @@ Constraints:
   (Olson 2009 correlative scan matching, Konolige 2010 SPA). Downloaded sources go in their own
   directory outside the repo and are treated as untrusted (read only, never built or run on the host).
 - No other session's processes, containers or images are touched (the `lio-ros1:*`, `carto-*`
-  images and `/home/js/slam` belong to another session's SLAM benchmark). Baselines run in our
+  images and that session's folder belong to another session's SLAM benchmark). Baselines run in our
   own image.
 - Not a git repo; nothing is committed.
 
