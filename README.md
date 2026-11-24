@@ -107,6 +107,11 @@ ros/control_board.sh --down     # 모든 모듈을 끄고 스택 컨테이너를
 스택은 보드에 기대지 않는다. 페이지를 닫거나 보드를 꺼도(죽어도) 모듈은 계속 돈다. 규칙과 설계: `pitwall/docs/CONTROL_BOARD.md`.
 Isaac Sim 시뮬레이터 위에서 돌리기: [`unicorn-racing/sim`](https://github.com/unicorn-racing/sim)의 TUTORIAL 2부.
 
+### 실차
+
+차는 conda 없이 차 이미지 하나로 돈다: `docker/build_car_image.sh`, 그다음 `cars/<차>/board.sh`.
+구조와 원칙은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), unicorn3 설정은 [cars/unicorn3/README.md](cars/unicorn3/README.md).
+
 ## 라이선스
 
 이 저장소의 코드는 MIT다(`LICENSE`). submodule은 각자의 라이선스를 따른다: `crates/unicorn-slam`(lidar2d-slam)은 Cartographer를 옮긴 코드가 있어 Apache-2.0, `pitwall`은 MIT(글꼴은 SIL OFL).

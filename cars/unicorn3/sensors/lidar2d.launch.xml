@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<launch>
+  <node pkg="urg_node" exec="urg_node_driver" name="urg_node" output="screen"><param from="/work/unicorn-rs/ros/.install/share/stack_master/config/CAR/vehicle_config.yaml"/></node>
+</launch>

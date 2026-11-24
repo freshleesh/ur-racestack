@@ -85,6 +85,7 @@ EXTRA="-p car_name:=$(hostname)"
 BOARD_CMD="exec /work/unicorn-rs/ros/.install/lib/unicorn_nodes/control_board --ros-args \
     -p manifest:=$MPATH -p bind:=$BIND -p autostart:=$AUTO -p state_dir:=$STATE $EXTRA"
 ENV_SETUP="source /opt/ros/jazzy/setup.bash; source ros/.msgs/install/setup.bash
+  [ -f /opt/unicorn_drivers/install/setup.bash ] && source /opt/unicorn_drivers/install/setup.bash   # car image drivers
   export AMENT_PREFIX_PATH=/work/unicorn-rs/target/slam-ros/prefix:/work/unicorn-rs/ros/.install:\$AMENT_PREFIX_PATH"
 DOCKER_ARGS=(--init --network host --ipc host --user "$(id -u):$(id -g)"
   -e HOME=/tmp -e CARGO_HOME=/work/unicorn-rs/ros/.cargo-home
@@ -93,7 +94,7 @@ DOCKER_ARGS=(--init --network host --ipc host --user "$(id -u):$(id -g)"
   -e ROS_LOG_DIR=/tmp/roslog -v "$PROJECT:/work" -w /work/unicorn-rs)
 # Extra docker arguments, e.g. a car's own ROS environment and devices:
 #   UR_DOCKER_EXTRA="-v $HOME/miniforge3:$HOME/miniforge3 --device /dev/ttyACM1 -e CYCLONEDDS_URI=file://..."
-read -ra _EXTRA <<< "${UR_DOCKER_EXTRA:-}"
+eval "_EXTRA=(${UR_DOCKER_EXTRA:-})"   # shell quoting is kept: "--device-cgroup-rule=c 166:* rmw"
 DOCKER_ARGS+=("${_EXTRA[@]}")
 
 if [ "$BOOT" = 1 ]; then

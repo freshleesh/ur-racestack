@@ -1,0 +1,34 @@
+# unicorn-car:jazzy — everything a car runs, in one image, without conda:
+#   racestack's build/run image (ROS 2 Jazzy, Rust, CycloneDDS)  +  the car's drivers:
+#   VESC (lab stack source), Hokuyo urg_node, MicroStrain IMU, Livox Mid-360 (SDK2 + livox_ros_driver2),
+#   pointcloud_to_laserscan (Mid-360 -> 2D /scan for racestack).
+# Build: docker/build_car_image.sh  (the lab stack checkout next to unicorn-rs is passed as the "stack" context)
+ARG BASE=unicorn-rust:jazzy
+FROM ${BASE}
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git cmake build-essential python3-colcon-common-extensions libasio-dev libpcl-dev libapr1-dev \
+      ros-jazzy-urg-node ros-jazzy-microstrain-inertial-driver ros-jazzy-pointcloud-to-laserscan \
+      ros-jazzy-rclcpp-components ros-jazzy-rclcpp-lifecycle ros-jazzy-tf2-ros ros-jazzy-tf2-geometry-msgs \
+      ros-jazzy-pcl-conversions ros-jazzy-diagnostic-updater ros-jazzy-joy \
+    && rm -rf /var/lib/apt/lists/*
+# Livox Mid-360: SDK2, then the ROS 2 driver (its ROS 2 package.xml selected as build.sh does).
+# Pinned to the commits tested on unicorn3 (2026-11-25); override with --build-arg to try newer ones.
+ARG LIVOX_SDK2_REF=c0796f0
+ARG LIVOX_DRIVER2_REF=2144554
+RUN git clone https://github.com/Livox-SDK/Livox-SDK2.git /tmp/sdk2 && git -C /tmp/sdk2 checkout -q ${LIVOX_SDK2_REF} \
+    && cmake -S /tmp/sdk2 -B /tmp/sdk2/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-include cstdint" \
+    && cmake --build /tmp/sdk2/build -j"$(nproc)" && cmake --install /tmp/sdk2/build && ldconfig \
+    && echo "Livox-SDK2 $(git -C /tmp/sdk2 rev-parse --short HEAD)" >> /opt/unicorn_versions && rm -rf /tmp/sdk2
+COPY --from=stack sensor/vesc /opt/unicorn_drivers/src/vesc
+COPY --from=stack sensor/transport_drivers /opt/unicorn_drivers/src/transport_drivers
+RUN git clone https://github.com/Livox-SDK/livox_ros_driver2.git /opt/unicorn_drivers/src/livox_ros_driver2 \
+    && cd /opt/unicorn_drivers/src/livox_ros_driver2 && git checkout -q ${LIVOX_DRIVER2_REF} && cp package_ROS2.xml package.xml \
+    && echo "livox_ros_driver2 $(git rev-parse --short HEAD)" >> /opt/unicorn_versions && rm -rf .git \
+    && cd /opt/unicorn_drivers && . /opt/ros/jazzy/setup.sh \
+    && colcon build --merge-install --event-handlers console_direct- \
+         --cmake-args -DCMAKE_BUILD_TYPE=Release -DROS_EDITION=ROS2 -DDISTRO_ROS=jazzy \
+    && rm -rf build log && chmod -R a+rX /opt/unicorn_drivers
+# Every shell in the container sees ROS 2 and the drivers.
+RUN printf '. /opt/ros/jazzy/setup.sh\n. /opt/unicorn_drivers/install/setup.sh\n' > /etc/profile.d/unicorn.sh
+LABEL org.opencontainers.image.title="unicorn-car" org.opencontainers.image.description="ROS 2 Jazzy + Rust + the car's drivers (VESC, urg_node, MicroStrain, Livox Mid-360)"

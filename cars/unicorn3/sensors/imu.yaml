@@ -1,0 +1,7 @@
+microstrain_inertial_driver:
+  ros__parameters:
+    port: /dev/serial/by-id/usb-Lord_Microstrain_Lord_Inertial_Sensor_0000_6253.109148-if00
+    baudrate: 115200
+    frame_id: imu_link
+    imu_data_rate: 200
+    use_enu_frame: true
