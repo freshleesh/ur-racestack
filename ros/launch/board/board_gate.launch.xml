@@ -6,17 +6,19 @@
   <arg name="fixes" default="none"/>
   <arg name="mux" default="drive_gate" description="drive_gate | simple_mux_node"/>
   <arg name="use_estop" default="false"/>
+  <arg name="sim" default="true" description="true: simulator gate (autodrive latches); false: real car (autodrive only while the joystick button is held)"/>
+  <arg name="vehicle" default="SIM" description="SIM | CAR: stack_master/config/VEHICLE/vehicle_config.yaml"/>
   <let name="share"    value="$(find-pkg-share stack_master)"/>
   <let name="maps_dir" value="$(var share)/maps"/>
   <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
   <let name="config"   value="$(var share)/config"/>
   <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
   <node pkg="unicorn_nodes" exec="$(var mux)" name="simple_mux" output="screen">
-    <param from="$(var config)/SIM/vehicle_config.yaml"/>
+    <param from="$(var config)/$(var vehicle)/vehicle_config.yaml"/>
     <param name="in_topic" value="/vesc/high_level/ackermann_cmd"/>
     <param name="out_topic" value="/vesc/ackermann_cmd"/>
     <param name="joy_max_speed" value="4.0"/>
     <param name="use_estop" value="$(var use_estop)"/>
-    <param name="sim" value="true"/>
+    <param name="sim" value="$(var sim)"/>
   </node>
 </launch>

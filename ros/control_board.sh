@@ -16,7 +16,7 @@
 #   --var k=v    manifest variables, e.g. --var map=f --var fixes=recommended
 #   --no-autostart  open the board without starting the autostart modules
 #   --autostart-only LIST   start only these modules (comma list), e.g. pitwall
-# Env: ROS_DOMAIN_ID (default 79), UR_IMAGE (default unicorn-rust:jazzy), ROS_AUTOMATIC_DISCOVERY_RANGE
+# Env: ROS_DOMAIN_ID (default 79), UR_IMAGE (default unicorn-rust:jazzy), UR_DOCKER_EXTRA (more docker args), ROS_AUTOMATIC_DISCOVERY_RANGE
 # (LOCALHOST on a car whose stack and board share the computer: keeps DDS traffic off the WiFi).
 #
 # The stack does not depend on the board. The modules run in a long-lived container
@@ -71,6 +71,7 @@ case "$CMD" in
 esac
 
 case "$MAN" in
+  /*) MPATH="$MAN" ;;   # absolute: must be visible in the container (mount it with UR_DOCKER_EXTRA)
   */*|*.yaml) MPATH="/work/unicorn-rs/$MAN" ;;
   *) MPATH="/work/unicorn-rs/ros/.install/share/unicorn_nodes/config/control_board/$MAN.yaml" ;;
 esac
@@ -90,6 +91,10 @@ DOCKER_ARGS=(--init --network host --ipc host --user "$(id -u):$(id -g)"
   -e RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}" -e ROS_DOMAIN_ID
   -e ROS_AUTOMATIC_DISCOVERY_RANGE="${ROS_AUTOMATIC_DISCOVERY_RANGE:-SUBNET}"
   -e ROS_LOG_DIR=/tmp/roslog -v "$PROJECT:/work" -w /work/unicorn-rs)
+# Extra docker arguments, e.g. a car's own ROS environment and devices:
+#   UR_DOCKER_EXTRA="-v $HOME/miniforge3:$HOME/miniforge3 --device /dev/ttyACM1 -e CYCLONEDDS_URI=file://..."
+read -ra _EXTRA <<< "${UR_DOCKER_EXTRA:-}"
+DOCKER_ARGS+=("${_EXTRA[@]}")
 
 if [ "$BOOT" = 1 ]; then
   # Power-on setup: Docker starts this container at boot (unless-stopped); its main process keeps a
