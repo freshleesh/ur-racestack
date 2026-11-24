@@ -1,6 +1,6 @@
 [submodule "crates/unicorn-slam"]
 	path = crates/unicorn-slam
-	url = https://github.com/unicorn-racing/lidar2d-slam-rs.git
+	url = https://github.com/unicorn-racing/lidar2d-slam.git
 [submodule "pitwall"]
 	path = pitwall
-	url = https://github.com/unicorn-racing/pitwall-rs.git
+	url = https://github.com/unicorn-racing/pitwall.git
