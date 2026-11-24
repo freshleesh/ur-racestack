@@ -1,5 +1,0 @@
-//! File formats: Cartographer `.pbstream` (read), ROS occupancy maps (read).
-
-pub mod pbstream;
-pub mod protowire;
-pub mod rosmap;
