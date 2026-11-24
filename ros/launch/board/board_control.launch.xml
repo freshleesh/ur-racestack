@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<!-- Control Board module "control" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(var share)/maps"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <node pkg="unicorn_nodes" exec="controller_manager" name="controller_manager" output="screen">
+    <param from="$(var config)/controller.yaml"/>
+    <param name="sim" value="true"/>
+  </node>
+</launch>

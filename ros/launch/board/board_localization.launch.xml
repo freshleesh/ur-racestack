@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<!-- Control Board module "localization" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <arg name="slam_map" default="" description="map for slam_node (.pbstream or .yaml); empty = the sim map yaml"/>
+  <arg name="slam_odom_topic" default="/vesc/odom"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(var share)/maps"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <let name="slam_map_path" value="$(eval '\'$(var slam_map)\' or \'$(var map_yaml)\'')"/>
+  <!-- slam_node owns /car_state/odom and map -> base_link; its first pose comes from the
+       simulator's truth (initial_pose_topic reads only the first message). -->
+  <node pkg="unicorn_slam_nodes" exec="slam_node" name="slam_node" output="screen">
+    <param name="map_path" value="$(var slam_map_path)"/>
+    <param name="scan_topic" value="/scan"/>
+    <param name="odom_topic" value="$(var slam_odom_topic)"/>
+    <param name="use_odometry" value="true"/>
+    <param name="odom_out_topic" value="/car_state/odom"/>
+    <param name="publish_to_tf" value="true"/>
+    <param name="initial_pose_topic" value="/sim/truth/odom"/>
+    <param name="relocalization" value="true"/>
+    <param name="threaded_graph" value="true"/>
+  </node>
+</launch>

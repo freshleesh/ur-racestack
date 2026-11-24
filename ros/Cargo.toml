@@ -26,6 +26,7 @@ unicorn-globalplan = { path = "../crates/unicorn-globalplan" }
 unicorn-tools = { path = "../crates/unicorn-tools" }
 unicorn-safety = { path = "../crates/unicorn-safety" }
 ur-telemetry = { path = "../pitwall/ur-telemetry" }
+ur-control-board = { path = "../pitwall/ur-control-board" }
 unicorn-zoo = { path = "../crates/unicorn-zoo" }
 unicorn-next = { path = "../crates/unicorn-next" }
 unicorn-slam = { path = "../crates/unicorn-slam" }

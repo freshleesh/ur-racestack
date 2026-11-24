@@ -1,0 +1,32 @@
+<?xml version="1.0"?>
+<!-- Control Board module "track" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(var share)/maps"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <node pkg="unicorn_nodes" exec="global_trajectory_publisher" name="global_republisher" output="screen">
+    <param name="map" value="$(var map)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="sector_tuner" name="speed_sector_tuner" output="screen">
+    <param from="$(var maps_dir)/$(var map)/speed_scaling.yaml"/>
+    <param name="save_yaml_path" value="$(var maps_dir)/$(var map)/speed_scaling.yaml"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="ot_interpolator" name="ot_sector_tuner" output="screen">
+    <param from="$(var maps_dir)/$(var map)/ot_sectors.yaml"/>
+    <param name="save_yaml_path" value="$(var maps_dir)/$(var map)/ot_sectors.yaml"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="frenet_conversion_server_node" name="frenet_conversion_server_node" output="screen">
+    <param name="PerceptionOnly" value="false"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="frenet_odom_republisher_node" name="frenet_odom_republisher" output="screen">
+    <remap from="/car_state/frenet/odom" to="/car_state/odom_frenet"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="lap_analyser" name="lap_analyser" output="screen">
+    <param name="loc_algo" value="gt"/>
+  </node>
+</launch>

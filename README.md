@@ -94,6 +94,17 @@ docker/run.sh python3 ros/run_scenario.py --duration 60 --out /work/unicorn-rs/s
 `docker/run.sh`는 위 폴더(`unicorn_rust_project/`)를 컨테이너의 `/work`에 붙이므로, 결과 경로는 `/work/...`로 준다.
 
 RViz나 UR Pitwall로 보기: `ros/view_race.sh --help`.
+
+### Control Board (브라우저에서 모듈 켜고 끄기)
+
+```bash
+ros/control_board.sh            # 내장 sim + SLAM 위치 추정. 브라우저로 http://127.0.0.1:7600
+ros/control_board.sh --status   # 스택 컨테이너와 모듈 상태
+ros/control_board.sh --down     # 모든 모듈을 끄고 스택 컨테이너를 지운다
+```
+
+모듈(센서, 위치 추정, 인지, 계획, 제어) 단위로 켜고 끈다. 끄기 전에 무엇이 멈추는지 보여 주고, 토픽 주기와 대역폭을 잰다.
+스택은 보드에 기대지 않는다. 페이지를 닫거나 보드를 꺼도(죽어도) 모듈은 계속 돈다. 규칙과 설계: `pitwall/docs/CONTROL_BOARD.md`.
 Isaac Sim 시뮬레이터 위에서 돌리기: [`unicorn-racing/sim`](https://github.com/unicorn-racing/sim)의 TUTORIAL 2부.
 
 ## 라이선스
