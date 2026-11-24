@@ -38,9 +38,12 @@ UNICORN Racing의 1/10 자율주행 레이싱 스택을 Rust로 옮긴 것이다
 
 ```bash
 mkdir -p ~/unicorn_rust_project && cd ~/unicorn_rust_project
-git clone --recurse-submodules https://github.com/unicorn-racing/racestack.git unicorn-rs
+git clone --recurse-submodules -b v0.1.0-beta https://github.com/unicorn-racing/racestack.git unicorn-rs
 git clone https://github.com/HMCL-UNIST/unicorn-racing-stack.git
+git -C unicorn-racing-stack checkout 8ce1ea5     # v0.1.0-beta를 확인한 원래 스택의 커밋
 ```
+
+두 폴더 모두 **진짜 폴더**여야 한다(symlink 아님). `docker/run.sh`가 두 폴더의 상위 폴더를 컨테이너의 `/work`로 붙이기 때문이다.
 
 ```
 unicorn_rust_project/
@@ -73,7 +76,11 @@ ROS 2 노드 (Docker. 호스트에 ROS가 필요 없다):
 ```bash
 docker build -t unicorn-rust:jazzy docker/
 docker/run.sh ros/install.sh  # 메시지 패키지, 노드 빌드, ros/.install에 ament prefix
+# SLAM 노드(slam_node): 따로 빌드해 target/slam-ros/prefix에 둔다. race_sim_slam.launch.xml과 Isaac의 SLAM 실행이 쓴다
+docker/run.sh env CARGO_TARGET_DIR=/work/unicorn-rs/target/slam-ros bash ros/slam_install.sh
 ```
+
+`docker/run.sh`의 환경 변수: `UR_IMAGE`(이미지 이름, 기본 `unicorn-rust:jazzy`), `CARGO_BUILD_JOBS`(빌드 병렬 수, 주면 컨테이너에 넘긴다), `ROS_DOMAIN_ID`(기본 77).
 
 ## 돌리기
 
