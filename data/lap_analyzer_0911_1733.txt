@@ -1,0 +1,17 @@
+Laps done on 09 Nov 17:33:51
+Lap #1: 14.7250
+Lap #2: 15.8376
+Lap #3: 14.6874
+Lap #4: 15.2627
+Lap #5: 14.7373
+Lap #6: 16.5252
+Lap #7: 14.6125
+Lap #8: 15.6002
+Lap #9: 14.5122
+Lap #10: 15.3127
+Lap time over the past 10 laps: Mean: 15.1813, Std: 0.6210
+Avg Lat Error over the past 10 laps: Mean: 0.3405, Std: 0.2260
+Max Lat Error over the past 10 laps: Mean: 1.0840, Std: 0.3889
+Lap #11: 14.5122
+Lap #12: 15.2128
+Lap #13: 14.7873

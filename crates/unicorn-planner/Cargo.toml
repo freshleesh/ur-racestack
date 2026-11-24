@@ -1,0 +1,16 @@
+[package]
+name = "unicorn-planner"
+description = "Spline-based local planners: spliner, static/dynamic avoidance, start, recovery, local_planning"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+serde.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+image.workspace = true

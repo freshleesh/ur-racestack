@@ -1,0 +1,38 @@
+# Separate from the root workspace: this needs a sourced ROS 2 environment to build,
+# and the core crates must keep building without one.
+[package]
+name = "unicorn-nodes"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+r2r = "0.9"
+futures = "0.3"
+libc = "0.2"
+unicorn-core = { path = "../crates/unicorn-core" }
+unicorn-control = { path = "../crates/unicorn-control" }
+unicorn-sim = { path = "../crates/unicorn-sim" }
+unicorn-perception = { path = "../crates/unicorn-perception" }
+unicorn-state-machine = { path = "../crates/unicorn-state-machine" }
+unicorn-planner = { path = "../crates/unicorn-planner" }
+unicorn-overtake = { path = "../crates/unicorn-overtake" }
+unicorn-prediction = { path = "../crates/unicorn-prediction" }
+unicorn-pf = { path = "../crates/unicorn-pf" }
+unicorn-virtual = { path = "../crates/unicorn-virtual" }
+unicorn-globalplan = { path = "../crates/unicorn-globalplan" }
+unicorn-tools = { path = "../crates/unicorn-tools" }
+unicorn-safety = { path = "../crates/unicorn-safety" }
+ur-telemetry = { path = "../crates/ur-telemetry" }
+unicorn-zoo = { path = "../crates/unicorn-zoo" }
+unicorn-next = { path = "../crates/unicorn-next" }
+unicorn-slam = { path = "../crates/unicorn-slam" }
+serde_yaml = "0.9"
+serde_json = { version = "1", features = ["float_roundtrip"] }  # exact float parsing like Python json; must not depend on which crates are built together
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4

@@ -1,0 +1,4 @@
+Unmodified copy of src/ccma/ from https://github.com/ForzaETH/CCMA.git, commit
+6b8a80e20e0dfda40b9fe60c7b839e086291b3d5 (MIT), the repository unicorn-racing-stack's install
+scripts use. It is not in baseline/.env; gen_planner_fixtures.py puts this directory on sys.path.
+The install scripts do not pin a commit, so what is on the car may differ.

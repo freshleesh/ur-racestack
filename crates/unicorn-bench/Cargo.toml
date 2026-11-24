@@ -1,0 +1,29 @@
+[package]
+name = "unicorn-bench"
+description = "Scenario runner, metrics and leaderboard for the unicorn-zoo algorithms"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+unicorn-sim = { path = "../unicorn-sim" }
+unicorn-zoo = { path = "../unicorn-zoo" }
+unicorn-zoo-stack = { path = "../unicorn-zoo-stack" }
+unicorn-zoo-learn = { path = "../unicorn-zoo-learn" }
+unicorn-next = { path = "../unicorn-next" }
+ur-telemetry = { path = "../ur-telemetry" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+rand_distr.workspace = true
+rayon = "1.10"
+clap = { version = "4.5", features = ["derive"] }
+
+[[bin]]
+name = "unicorn-bench"
+path = "src/bin/unicorn-bench.rs"
+

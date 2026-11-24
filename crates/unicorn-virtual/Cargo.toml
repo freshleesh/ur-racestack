@@ -1,0 +1,21 @@
+[package]
+name = "unicorn-virtual"
+description = "Simulator bridge logic and virtual perception (gym_bridge, opponent, overlay, obstacle publishers)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+unicorn-sim = { path = "../unicorn-sim" }
+unicorn-pf = { path = "../unicorn-pf" }
+serde.workspace = true
+serde_yaml.workspace = true
+image.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+rand_distr.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

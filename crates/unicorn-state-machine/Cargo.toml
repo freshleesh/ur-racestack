@@ -1,0 +1,18 @@
+[package]
+name = "unicorn-state-machine"
+description = "Racing state machine: state transitions and local waypoint selection"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+unicorn-globalplan = { path = "../unicorn-globalplan" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# Fixtures carry full-precision doubles; the default parser can be off by one ulp.
+serde_json = { workspace = true, features = ["float_roundtrip"] }

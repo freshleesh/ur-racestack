@@ -1,0 +1,19 @@
+[package]
+name = "unicorn-globalplan"
+description = "Global raceline generation: map to global_waypoints.json (port of gb_optimizer, TPH and vel_planner)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+image.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+unicorn-stack = { path = "../unicorn-stack" }
+# Fixtures must parse to the exact doubles Python wrote.
+serde_json = { workspace = true, features = ["float_roundtrip"] }

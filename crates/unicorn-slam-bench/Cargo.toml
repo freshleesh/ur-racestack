@@ -1,0 +1,22 @@
+[package]
+name = "unicorn-slam-bench"
+description = "Datasets, metrics and baselines for unicorn-slam (sim with ground truth, CARMEN logs, rosbags)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-slam = { path = "../unicorn-slam" }
+unicorn-sim = { path = "../unicorn-sim" }
+unicorn-core = { path = "../unicorn-core" }
+unicorn-pf = { path = "../unicorn-pf" }
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+rand_distr.workspace = true
+clap = { version = "4.5", features = ["derive"] }
+
+[[bin]]
+name = "slam-bench"
+path = "src/bin/slam-bench.rs"

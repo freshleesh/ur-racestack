@@ -1,0 +1,22 @@
+[package]
+name = "unicorn-pf"
+description = "Monte Carlo localization and 2D ray marching (particle_filter, range_libc RM, RaycastEngine)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_yaml.workspace = true
+image.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+rand_distr.workspace = true
+rayon = "1"
+unicorn-sim = { path = "../unicorn-sim" }
+
+[dev-dependencies]
+serde_json.workspace = true
+unicorn-core = { path = "../unicorn-core" }
+unicorn-control = { path = "../unicorn-control" }

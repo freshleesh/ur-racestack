@@ -1,0 +1,12 @@
+[package]
+name = "unicorn-control"
+description = "L1/pure-pursuit racing controller, follow-the-gap, and teaching controllers"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+serde.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true

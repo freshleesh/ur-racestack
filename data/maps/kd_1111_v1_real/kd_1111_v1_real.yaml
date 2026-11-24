@@ -1,0 +1,7 @@
+image: kd_1111_v1_real.png
+mode: trinary
+resolution: 0.050000
+origin: [-4.350000, -10.400000, 0.000000]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196

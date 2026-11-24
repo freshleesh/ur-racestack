@@ -1,0 +1,15 @@
+[package]
+name = "unicorn-zoo-learn"
+description = "Learned policies for unicorn-zoo: ONNX models run with tract"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+unicorn-zoo = { path = "../unicorn-zoo" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+# MIT OR Apache-2.0. ONNX inference; default features (transformers) off.
+tract-onnx = { version = "0.23", default-features = false }

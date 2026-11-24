@@ -1,0 +1,23 @@
+[package]
+name = "unicorn-zoo-stack"
+description = "The full UNICORN stack (state machine, planners, prediction, MAP) as a unicorn-zoo driver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+unicorn-sim = { path = "../unicorn-sim" }
+unicorn-control = { path = "../unicorn-control" }
+unicorn-zoo = { path = "../unicorn-zoo" }
+unicorn-state-machine = { path = "../unicorn-state-machine" }
+unicorn-planner = { path = "../unicorn-planner" }
+unicorn-overtake = { path = "../unicorn-overtake" }
+unicorn-prediction = { path = "../unicorn-prediction" }
+unicorn-tools = { path = "../unicorn-tools" }
+unicorn-virtual = { path = "../unicorn-virtual" }
+unicorn-stack = { path = "../unicorn-stack" }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true

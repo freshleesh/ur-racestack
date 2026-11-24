@@ -1,0 +1,19 @@
+[package]
+name = "unicorn-next"
+description = "Next-generation racing driver: physics speed profile, one continuous planner, opponent prediction and a planner-agnostic predictive safety filter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+unicorn-sim = { path = "../unicorn-sim" }
+unicorn-zoo = { path = "../unicorn-zoo" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+rand_distr.workspace = true
+# Apache-2.0; already in the workspace through unicorn-zoo (same version and features).
+clarabel = "0.11"

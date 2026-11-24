@@ -1,0 +1,13 @@
+[package]
+name = "unicorn-safety"
+description = "Fail-closed gate between every command source and the actuators"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+unicorn-tools = { path = "../unicorn-tools" }
+
+[dev-dependencies]
+serde_json.workspace = true

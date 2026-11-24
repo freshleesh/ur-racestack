@@ -1,0 +1,11 @@
+[
+  {"run": "launch_2", "methods": ["slam-loc", "slam-loc-noodom", "pf"], "window": [0, 12],
+   "title": "launch_2 (테이프 타이어 급출발): 바퀴가 헛돌아 휠 속도가 GT의 2배가 되자 기본 SLAM이 1초 만에 길을 잃는다",
+   "file": "fig_case_launch_2.png"},
+  {"run": "spin_slick_1", "methods": ["slam-loc", "slam-loc-noodom", "pf"], "window": null,
+   "title": "spin_slick_1: 미끄러지며 도는 동안 PF가 두 번 방향을 잃고(약 180° 뒤집힘) 끝에는 18 m 떨어진다. 자이로+스캔 SLAM은 버틴다",
+   "file": "fig_case_spin_slick_1.png"},
+  {"run": "donut_normal_2", "methods": ["slam-loc", "slam-loc-noodom", "pf"], "window": [10, 27],
+   "title": "donut_normal_2 (접지력 좋은 타이어, 횡가속 약 1 g): 세 방법 모두 놓친다. roll이 1°를 넘는 동안 GT 자세에서도 스캔 점의 15~21 %가 지도 밖(급출발·donut_normal 밖 32개 주행은 중앙값 1.5~5.4 %)",
+   "file": "fig_case_donut_normal_2.png"}
+]

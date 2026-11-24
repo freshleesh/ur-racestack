@@ -1,0 +1,9 @@
+# Recommended fix set, chosen by the in-process flag matrix (docs/reports/unicorn-stack-race.md,
+# section 7): flags with a measured benefit and no measured cost. Other flags had no measurable
+# effect on the race, or a cost; they stay off here. Not a judgement on their correctness.
+/**:
+  ros__parameters:
+    fixes_set: recommended
+    fix_l1_lateral_limit: true    # unicorn-control: in-process 70% spin 7/10 -> 0/10; ROS 0.7 crashes unchanged (2/10, a different low-speed failure), see report 7.8
+    fix_sector_compounding: true  # unicorn-tools: first lap at scaling 0.9 0.13 s faster; no effect at 1.0
+    fix_lap_accumulators: true    # unicorn-tools: lap statistics only, no driving effect (tools report)

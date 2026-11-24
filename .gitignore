@@ -1,0 +1,37 @@
+# 빌드 산출물
+target/
+ros/target/
+ros/baseline_ws/build/
+ros/baseline_ws/install/
+ros/baseline_ws/log/
+__pycache__/
+*.rlib
+*.a
+*.so
+*.so.*
+*.bc
+
+# 파이썬 환경과 캐시
+baseline/.env/
+.venv/
+venv/
+zoo/learn/.*/
+zoo/cache/
+
+# 데이터와 실험 결과 (저장소에 넣지 않는다. 위치는 프로젝트 페이지의 "데이터와 코드")
+data/real_1111/
+zoo/learn/data/
+results/
+baseline/fixtures/*.bin
+*.bin
+*.pbstream
+*.bag
+*.mcap
+*.db3
+*.npz
+*.pcd
+*.log
+
+# 에이전트 시작 안내 (이 컴퓨터에만 맞는 경로가 들어 있다)
+CLAUDE.md
+.claude/

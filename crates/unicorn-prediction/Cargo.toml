@@ -1,0 +1,14 @@
+[package]
+name = "unicorn-prediction"
+description = "Opponent trajectory collection, Gaussian-process fitting and opponent propagation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../unicorn-core" }
+thiserror.workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true

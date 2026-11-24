@@ -1,0 +1,14 @@
+[package]
+name = "ur-telemetry"
+description = "UR Pitwall telemetry: message types, binary framing, recording files, the car-side TCP server and the viewer client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+# MIT OR Apache-2.0. Compact binary serde format; `use-std` only (no heapless, no COBS use).
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+# MIT OR Apache-2.0. setsockopt(SO_SNDBUF) and thread priority.
+libc = "0.2"

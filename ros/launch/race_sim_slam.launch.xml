@@ -1,0 +1,239 @@
+<?xml version="1.0"?>
+<!--
+  Full Rust stack on the Rust simulator. Mirrors stack_master race.launch.xml with sim:=true
+  and the base_system and low_level files it includes. Node names, topics and parameter
+  files are the same; every executable comes from the unicorn_nodes package.
+
+  ros2 launch unicorn_nodes race_sim.launch.xml map:=f mode:=path start_with_opp:=true
+
+  race_sim_slam.launch.xml (unicorn-slam, docs/slam/): the same, plus slam_node (package
+  unicorn_slam_nodes) localizing on the map from /scan and /vesc/odom. With localization:=slam
+  the driver (zoo_driver) is remapped to slam_node's /slam/odom; everything else, including the
+  lap and collision bookkeeping, keeps the simulator's true /car_state/odom. slam_node takes its
+  initial pose from the first true pose (an automatic /initialpose). localization:=truth runs
+  slam_node alongside but the driver keeps the truth (for comparing laps).
+  slam_params:=<file> loads a slam_node parameter file on top of the arguments, e.g. the real-car
+  configuration adapted to the Isaac simulator (ros/config/slam_real_car_sim.yaml, 2026-11-15);
+  slam_floor_mask:=true drops the floor band of the scan.
+-->
+<launch>
+  <arg name="map"            default="f"/>
+  <arg name="localization"   default="slam" description="slam | truth: which pose zoo_driver uses"/>
+  <arg name="slam_map"       default="" description="map for slam_node (.pbstream or .yaml); empty = the sim map yaml"/>
+  <arg name="slam_use_odometry" default="true"/>
+  <arg name="slam_relocalization" default="true"/>
+  <arg name="slam_threaded_graph" default="true"/>
+  <arg name="slam_v1_output" default="false" description="diagnostic: reproduce the first build's output path"/>
+  <arg name="slam_lateral_velocity" default="false" description="diagnostic: publish the estimate's lateral velocity (v1-v5 did)"/>
+  <arg name="slam_publish_scaled_speed" default="true" description="publish the speed corrected by the map-derived odometry scale (sim; off on the car, REAL_CAR.md)"/>
+  <arg name="slam_output_ramp" default="false" description="A/B: blend relocalization corrections into /slam/odom over scans (RESULTS 8.13)"/>
+  <arg name="slam_odom_topic" default="/vesc/odom" description="wheel odometry for slam_node (the gym's /vesc/odom is the TRUE pose; ros/slam_live.sh feeds /slam/wheel_odom with realistic noise)"/>
+  <arg name="slam_floor_mask" default="false" description="slam_node floor_mask: drop the floor band of the scan (with HMCLab_Isaac ros2_sim.py --scan-like-real, which adds floor returns)"/>
+  <arg name="slam_params" default="" description="parameter file for slam_node applied after the arguments above, so its values win (e.g. /work/unicorn-rs/ros/config/slam_real_car_sim.yaml); empty = none"/>
+  <arg name="ot_planner"     default="lane_change" description="lane_change | sqp"/>
+  <arg name="mode"           default="path"        description="opponent: manual | path | ftg"/>
+  <arg name="start_with_opp" default="false"/>
+  <arg name="use_estop"      default="false"/>
+  <arg name="mux"            default="drive_gate"  description="drive_gate | simple_mux_node"/>
+  <arg name="fixes"          default="none"        description="none | recommended (ros/config/fixes_*.yaml)"/>
+  <arg name="pitwall"        default="false"       description="stream telemetry to UR Pitwall (pitwall_bridge)"/>
+  <arg name="pitwall_bind"     default="0.0.0.0:7400" description="pitwall_bridge TCP listen address"/>
+  <arg name="pitwall_token"    default=""             description="shared token; needed for commands"/>
+  <arg name="pitwall_commands" default=""             description="allowed commands, e.g. initial_pose (empty = off)"/>
+  <arg name="pitwall_scan_hz"  default="0"            description="record/stream the scan through pitwall_bridge at this rate (0 = off)"/>
+  <arg name="pitwall_scan_beams" default="180"        description="beams per pitwall scan frame"/>
+  <arg name="pitwall_record"   default=""             description="record the telemetry to this .urtel file"/>
+  <arg name="use_zoo_driver" default="false" description="run a zoo / unicorn-next driver (zoo_driver) instead of the stack's perception, planners and controller"/>
+  <arg name="zoo_driver"     default="next"  description="driver spec for zoo_driver, e.g. next or next:{&quot;aggressiveness&quot;:0.7}"/>
+  <arg name="respawn_after_wall_crash" default="false" description="demo only: respawn the ego on the raceline after a wall crash"/>
+  <arg name="sim_backend" default="gym" description="gym: the built-in Rust simulator (gym_bridge). isaac: an external Isaac simulator (HMCLab_Isaac scripts/ros2_sim.py) publishes /scan_raw, /car_state/odom, /vesc/odom, /map and the transforms"/>
+
+  <let name="share"     value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir"  value="$(var share)/maps"/>
+  <let name="map_yaml"  value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"    value="$(var share)/config"/>
+  <let name="slam_map_path" value="$(eval '\'$(var slam_map)\' or \'$(var map_yaml)\'')"/>
+
+  <!-- Fix flags (docs/FIXES.md) for every node below; node-specific params still win. -->
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+
+  <!-- ===== low_level (sim) ===== -->
+  <!-- With sim_backend:=isaac the external simulator takes the place of these two nodes; it also
+       publishes base_link -> laser (0.27 m forward, 0.127 m up, as on the real car). -->
+  <group if="$(eval '\'$(var sim_backend)\' == \'gym\'')">
+  <node pkg="unicorn_nodes" exec="gym_bridge" name="bridge" output="screen">
+    <param from="$(var config)/SIM/sim.yaml"/>
+    <param name="map_path" value="$(var map_yaml)"/>
+    <param name="dynamics" value="$(var config)/SIM/dynamics.yaml"/>
+    <param name="ego_odom_topic" value="car_state/odom"/>
+    <param name="publish_tf" value="true"/>
+    <param name="use_external_opponent" value="true"/>
+    <param name="respawn_after_wall_crash" value="$(var respawn_after_wall_crash)"/>
+    <remap from="/initialpose" to="/sim/initialpose"/>
+    <remap from="/scan" to="/scan_raw"/>
+  </node>
+  <!-- The original gets base_link -> laser from the gym's URDF. The 0.27 m matches sim.yaml. -->
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="base_link_to_laser"
+        args="--x 0.27 --frame-id base_link --child-frame-id laser"/>
+  </group>
+
+  <!-- The same node twice: with slam_params the file comes last (launch XML has no condition on <param>). -->
+  <group if="$(eval '\'$(var slam_params)\' == \'\'')">
+  <node pkg="unicorn_slam_nodes" exec="slam_node" name="slam_node" output="screen">
+    <param name="map_path" value="$(var slam_map_path)"/>
+    <param name="scan_topic" value="/scan"/>
+    <param name="odom_topic" value="$(var slam_odom_topic)"/>
+    <param name="use_odometry" value="$(var slam_use_odometry)"/>
+    <param name="odom_out_topic" value="/slam/odom"/>
+    <param name="initial_pose_topic" value="/car_state/odom"/>
+    <param name="relocalization" value="$(var slam_relocalization)"/>
+    <param name="threaded_graph" value="$(var slam_threaded_graph)"/>
+    <param name="v1_output" value="$(var slam_v1_output)"/>
+    <param name="lateral_velocity" value="$(var slam_lateral_velocity)"/>
+    <param name="publish_scaled_speed" value="$(var slam_publish_scaled_speed)"/>
+    <param name="output_ramp" value="$(var slam_output_ramp)"/>
+    <param name="floor_mask" value="$(var slam_floor_mask)"/>
+  </node>
+  </group>
+  <group unless="$(eval '\'$(var slam_params)\' == \'\'')">
+  <node pkg="unicorn_slam_nodes" exec="slam_node" name="slam_node" output="screen">
+    <param name="map_path" value="$(var slam_map_path)"/>
+    <param name="scan_topic" value="/scan"/>
+    <param name="odom_topic" value="$(var slam_odom_topic)"/>
+    <param name="use_odometry" value="$(var slam_use_odometry)"/>
+    <param name="odom_out_topic" value="/slam/odom"/>
+    <param name="initial_pose_topic" value="/car_state/odom"/>
+    <param name="relocalization" value="$(var slam_relocalization)"/>
+    <param name="threaded_graph" value="$(var slam_threaded_graph)"/>
+    <param name="v1_output" value="$(var slam_v1_output)"/>
+    <param name="lateral_velocity" value="$(var slam_lateral_velocity)"/>
+    <param name="publish_scaled_speed" value="$(var slam_publish_scaled_speed)"/>
+    <param name="output_ramp" value="$(var slam_output_ramp)"/>
+    <param name="floor_mask" value="$(var slam_floor_mask)"/>
+    <param from="$(var slam_params)"/>
+  </node>
+  </group>
+
+  <node pkg="unicorn_nodes" exec="opponent_vehicle" name="opponent_vehicle" output="screen">
+    <param name="map_path" value="$(var map_yaml)"/>
+    <param name="ego_odom_topic" value="/car_state/odom"/>
+    <param name="start_with_opp" value="$(var start_with_opp)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="opponent_controller" name="opponent_controller" output="screen">
+    <param name="map_path" value="$(var map_yaml)"/>
+    <param name="mode" value="$(var mode)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="static_obstacle_manager" name="static_obstacle_manager" output="screen"/>
+  <node pkg="unicorn_nodes" exec="scan_overlay" name="scan_overlay" output="screen">
+    <param name="in_topic" value="/scan_raw"/>
+    <param name="out_topic" value="/scan"/>
+    <param name="ego_odom_topic" value="/car_state/odom"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="tracking_merger" name="tracking_merger" output="screen"/>
+
+  <node pkg="unicorn_nodes" exec="$(var mux)" name="simple_mux" output="screen">
+    <param from="$(var config)/SIM/vehicle_config.yaml"/>
+    <param name="in_topic" value="/vesc/high_level/ackermann_cmd"/>
+    <param name="out_topic" value="/vesc/ackermann_cmd"/>
+    <param name="joy_max_speed" value="4.0"/>
+    <param name="use_estop" value="$(var use_estop)"/>
+    <param name="sim" value="true"/>
+  </node>
+
+  <!-- ===== base_system ===== -->
+  <node pkg="unicorn_nodes" exec="global_trajectory_publisher" name="global_republisher" output="screen">
+    <param name="map" value="$(var map)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="sector_tuner" name="speed_sector_tuner" output="screen">
+    <param from="$(var maps_dir)/$(var map)/speed_scaling.yaml"/>
+    <param name="save_yaml_path" value="$(var maps_dir)/$(var map)/speed_scaling.yaml"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="ot_interpolator" name="ot_sector_tuner" output="screen">
+    <param from="$(var maps_dir)/$(var map)/ot_sectors.yaml"/>
+    <param name="save_yaml_path" value="$(var maps_dir)/$(var map)/ot_sectors.yaml"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="frenet_conversion_server_node" name="frenet_conversion_server_node" output="screen">
+    <param name="PerceptionOnly" value="false"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="frenet_odom_republisher_node" name="frenet_odom_republisher" output="screen">
+    <remap from="/car_state/frenet/odom" to="/car_state/odom_frenet"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="lap_analyser" name="lap_analyser" output="screen">
+    <param name="loc_algo" value="gt"/>
+  </node>
+
+  <!-- ===== race (the stack; replaced by zoo_driver with use_zoo_driver) ===== -->
+  <group unless="$(var use_zoo_driver)">
+  <node pkg="unicorn_nodes" exec="detect" name="detect" output="screen">
+    <param from="$(var config)/opponent_tracker_params.yaml"/>
+    <param name="map" value="$(var map)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="tracking_node" name="tracking" output="screen">
+    <param from="$(var config)/opponent_tracker_params.yaml"/>
+    <remap from="/tracking/obstacles" to="/tracking/obstacles_raw"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="state_machine" name="state_machine" output="screen">
+    <param from="$(var config)/state_machine_params.yaml"/>
+    <param name="sim" value="true"/>
+    <param name="racecar_version" value="SIM"/>
+    <param name="timetrials_only" value="false"/>
+    <param name="ot_planner" value="$(var ot_planner)"/>
+    <param name="map" value="$(var map)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="recovery_spliner_node" name="recovery_spliner_node" output="screen"/>
+  <node pkg="unicorn_nodes" exec="start_spline_node_v2" name="start_planner" output="screen"/>
+  <node pkg="unicorn_nodes" exec="static_avoidance_node" name="static_avoidance_planner" output="screen">
+    <remap from="/planner/avoidance/otwpnts" to="/planner/avoidance/static_otwpnts"/>
+  </node>
+  <group if="$(eval '\'$(var ot_planner)\' == \'lane_change\'')">
+    <node pkg="unicorn_nodes" exec="change_avoidance_node" name="planner_change" output="screen"/>
+  </group>
+  <group if="$(eval '\'$(var ot_planner)\' == \'sqp\'')">
+    <node pkg="unicorn_nodes" exec="sqp_avoidance_node" name="planner_sqp" output="screen"/>
+  </group>
+  <node pkg="unicorn_nodes" exec="update_waypoints" name="waypoint_updater" output="screen"/>
+
+  <node pkg="unicorn_nodes" exec="opponent_trajectory" name="OpponentHalflap" output="screen"/>
+  <node pkg="unicorn_nodes" exec="gaussian_process_opp_traj" name="GP_trajectory" output="screen"/>
+  <node pkg="unicorn_nodes" exec="opp_prediction" name="opponent_propagation_predictor" output="screen"/>
+
+  </group>
+  <group if="$(eval '\'$(var use_zoo_driver)\' == \'true\' and \'$(var localization)\' == \'slam\'')">
+    <node pkg="unicorn_nodes" exec="zoo_driver" name="zoo_driver" output="screen">
+      <remap from="/car_state/odom" to="/slam/odom"/>
+      <param name="driver" value="$(var zoo_driver)"/>
+      <param name="map_dir" value="$(var maps_dir)/$(var map)"/>
+      <param name="map_yaml" value="$(var map_yaml)"/>
+      <param name="dynamics" value="$(var config)/SIM/dynamics.yaml"/>
+    </node>
+  </group>
+  <group if="$(eval '\'$(var use_zoo_driver)\' == \'true\' and \'$(var localization)\' != \'slam\'')">
+    <node pkg="unicorn_nodes" exec="zoo_driver" name="zoo_driver" output="screen">
+      <param name="driver" value="$(var zoo_driver)"/>
+      <param name="map_dir" value="$(var maps_dir)/$(var map)"/>
+      <param name="map_yaml" value="$(var map_yaml)"/>
+      <param name="dynamics" value="$(var config)/SIM/dynamics.yaml"/>
+    </node>
+  </group>
+
+  <!-- UR Pitwall telemetry server (read-only unless pitwall_commands; docs/PITWALL.md). -->
+  <group if="$(var pitwall)">
+    <node pkg="unicorn_nodes" exec="pitwall_bridge" name="pitwall_bridge" output="screen">
+      <param name="bind" value="$(var pitwall_bind)"/>
+      <param name="token" value="$(var pitwall_token)"/>
+      <param name="allow_commands" value="$(var pitwall_commands)"/>
+      <param name="record" value="$(var pitwall_record)"/>
+      <param name="scan_hz" value="$(var pitwall_scan_hz)"/>
+      <param name="scan_beams" value="$(var pitwall_scan_beams)"/>
+      <param name="map" value="$(var map)"/>
+      <param name="ot_sectors_yaml" value="$(var maps_dir)/$(var map)/ot_sectors.yaml"/>
+    </node>
+  </group>
+
+  <group unless="$(var use_zoo_driver)">
+    <node pkg="unicorn_nodes" exec="controller_manager" name="controller_manager" output="screen">
+      <param from="$(var config)/controller.yaml"/>
+      <param name="sim" value="true"/>
+    </node>
+  </group>
+</launch>

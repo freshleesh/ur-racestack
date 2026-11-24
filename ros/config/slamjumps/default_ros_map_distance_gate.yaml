@@ -1,0 +1,8 @@
+# The default slam_node configuration with the behaviour before 2026-11-15-slam-jumps: Cartographer's 15 m
+# constraint-distance gate also on the ROS-map frozen map, measured from the map origin (no frozen-map constraint
+# for any scan farther than 15 m from (0, 0)). Everything else: the launch file's defaults.
+#   SLAM=1 LAUNCH_ARGS="slam_params:=/work/unicorn-rs/ros/config/slamjumps/default_ros_map_distance_gate.yaml" \
+#     HMCLab_Isaac62/scripts/ros2/run_with_unicorn_stack.sh f 60
+slam_node:
+  ros__parameters:
+    ros_map_distance_gate: true

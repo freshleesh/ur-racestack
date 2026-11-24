@@ -1,0 +1,4 @@
+# No fix flags: the port behaves like the original stack (parity). Default.
+/**:
+  ros__parameters:
+    fixes_set: none

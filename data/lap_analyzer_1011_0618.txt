@@ -1,0 +1,301 @@
+Laps done on 10 Nov 06:18:01
+Lap #1: 14.7500
+Lap #2: 18.1378
+Lap #3: 14.6750
+Lap #4: 15.1872
+Lap #5: 14.5378
+Lap #6: 15.5748
+Lap #7: 14.7624
+Lap #8: 15.6000
+Lap #9: 14.8252
+Lap #10: 14.8998
+Lap time over the past 10 laps: Mean: 15.2950, Std: 1.0089
+Avg Lat Error over the past 10 laps: Mean: 0.3096, Std: 0.2245
+Max Lat Error over the past 10 laps: Mean: 0.9709, Std: 0.3938
+Lap #11: 14.8628
+Lap #12: 15.1749
+Lap #13: 14.8123
+Lap #14: 15.5250
+Lap #15: 15.0252
+Lap #16: 15.6250
+Lap #17: 14.7749
+Lap #18: 16.5878
+Lap #19: 14.6873
+Lap #20: 15.1877
+Lap time over the past 10 laps: Mean: 15.2263, Std: 0.5426
+Avg Lat Error over the past 10 laps: Mean: 0.2921, Std: 0.1365
+Max Lat Error over the past 10 laps: Mean: 1.0413, Std: 0.6372
+Lap #21: 14.7248
+Lap #22: 15.0123
+Lap #23: 15.3127
+Lap #24: 15.1874
+Lap #25: 14.8627
+Lap #26: 15.8122
+Lap #27: 14.7500
+Lap #28: 16.8126
+Lap #29: 15.0750
+Lap #30: 14.9873
+Lap time over the past 10 laps: Mean: 15.2537, Std: 0.5998
+Avg Lat Error over the past 10 laps: Mean: 0.3020, Std: 0.1126
+Max Lat Error over the past 10 laps: Mean: 1.0987, Std: 0.4595
+Lap #31: 14.9628
+Lap #32: 17.0752
+Lap #33: 15.9248
+Lap #34: 15.2122
+Lap #35: 15.3000
+Lap #36: 14.8007
+Lap #37: 19.7493
+Lap #38: 14.8249
+Lap #39: 15.2251
+Lap #40: 14.7127
+Lap time over the past 10 laps: Mean: 15.7788, Std: 1.4830
+Avg Lat Error over the past 10 laps: Mean: 0.2348, Std: 0.0641
+Max Lat Error over the past 10 laps: Mean: 0.8127, Std: 0.3187
+Lap #41: 15.6751
+Lap #42: 14.9374
+Lap #43: 15.0249
+Lap #44: 14.6876
+Lap #45: 15.3001
+Lap #46: 14.7250
+Lap #47: 15.2750
+Lap #48: 14.5373
+Lap #49: 15.2751
+Lap #50: 14.9126
+Lap time over the past 10 laps: Mean: 15.0350, Std: 0.3293
+Avg Lat Error over the past 10 laps: Mean: 0.2715, Std: 0.1160
+Max Lat Error over the past 10 laps: Mean: 0.9680, Std: 0.5285
+Lap #51: 18.2874
+Lap #52: 14.7250
+Lap #53: 17.1749
+Lap #54: 14.7878
+Lap #55: 17.4251
+Lap #56: 16.4123
+Lap #57: 15.3501
+Lap #58: 17.3626
+Lap #59: 15.0250
+Lap #60: 17.1373
+Lap time over the past 10 laps: Mean: 16.3687, Std: 1.2277
+Avg Lat Error over the past 10 laps: Mean: 0.2862, Std: 0.0719
+Max Lat Error over the past 10 laps: Mean: 1.0479, Std: 0.4151
+Lap #61: 14.7249
+Lap #62: 15.2878
+Lap #63: 14.8002
+Lap #64: 15.5621
+Lap #65: 15.0127
+Lap #66: 14.7624
+Lap #67: 15.0501
+Lap #68: 15.4126
+Lap #69: 14.7001
+Lap #70: 14.8250
+Lap time over the past 10 laps: Mean: 15.0138, Std: 0.2937
+Avg Lat Error over the past 10 laps: Mean: 0.2594, Std: 0.1093
+Max Lat Error over the past 10 laps: Mean: 0.9201, Std: 0.4771
+Lap #71: 15.2999
+Lap #72: 16.8250
+Lap #73: 14.6623
+Lap #74: 16.1251
+Lap #75: 14.8750
+Lap #76: 15.3001
+Lap #77: 14.7876
+Lap #78: 17.0499
+Lap #79: 14.6751
+Lap #80: 15.2000
+Lap time over the past 10 laps: Mean: 15.4800, Std: 0.8364
+Avg Lat Error over the past 10 laps: Mean: 0.2712, Std: 0.0760
+Max Lat Error over the past 10 laps: Mean: 1.1424, Std: 0.5001
+Lap #81: 14.7506
+Lap #82: 17.3117
+Lap #83: 21.1128
+Lap #84: 14.7249
+Lap #85: 15.8123
+Lap #86: 15.0378
+Lap #87: 15.6499
+Lap #88: 14.8503
+Lap #89: 19.9372
+Lap #90: 14.7627
+Lap time over the past 10 laps: Mean: 16.3950, Std: 2.2119
+Avg Lat Error over the past 10 laps: Mean: 0.2599, Std: 0.1055
+Max Lat Error over the past 10 laps: Mean: 0.9935, Std: 0.5244
+Lap #91: 17.4623
+Lap #92: 15.4500
+Lap #93: 15.5500
+Lap #94: 15.6001
+Lap #95: 14.8250
+Lap #96: 17.8500
+Lap #97: 14.7500
+Lap #98: 16.7249
+Lap #99: 14.5628
+Lap #100: 15.6501
+Lap time over the past 10 laps: Mean: 15.8425, Std: 1.0786
+Avg Lat Error over the past 10 laps: Mean: 0.2555, Std: 0.0925
+Max Lat Error over the past 10 laps: Mean: 0.8887, Std: 0.4417
+Lap #101: 14.5372
+Lap #102: 15.2378
+Lap #103: 14.6371
+Lap #104: 15.3000
+Lap #105: 14.9378
+Lap #106: 15.1873
+Lap #107: 15.0628
+Lap #108: 14.9372
+Lap #109: 15.0127
+Lap #110: 14.6250
+Lap time over the past 10 laps: Mean: 14.9475, Std: 0.2554
+Avg Lat Error over the past 10 laps: Mean: 0.2419, Std: 0.0339
+Max Lat Error over the past 10 laps: Mean: 1.0743, Std: 0.2851
+Lap #111: 14.7750
+Lap #112: 15.2373
+Lap #113: 15.0001
+Lap #114: 15.3499
+Lap #115: 14.8000
+Lap #116: 15.1878
+Lap #117: 14.9621
+Lap #118: 20.1752
+Lap #119: 14.9123
+Lap #120: 15.2001
+Lap time over the past 10 laps: Mean: 15.5600, Std: 1.5492
+Avg Lat Error over the past 10 laps: Mean: 0.2529, Std: 0.0945
+Max Lat Error over the past 10 laps: Mean: 0.8992, Std: 0.4445
+Lap #121: 15.1000
+Lap #122: 16.8499
+Lap #123: 15.5878
+Lap #124: 15.2122
+Lap #125: 15.5750
+Lap #126: 15.0500
+Lap #127: 19.5750
+Lap #128: 15.0001
+Lap #129: 14.9627
+Lap #130: 14.7373
+Lap time over the past 10 laps: Mean: 15.7650, Std: 1.3894
+Avg Lat Error over the past 10 laps: Mean: 0.2450, Std: 0.0880
+Max Lat Error over the past 10 laps: Mean: 0.8563, Std: 0.4653
+Lap #131: 15.6877
+Lap #132: 14.9123
+Lap #133: 14.9751
+Lap #134: 14.4627
+Lap #135: 15.5501
+Lap #136: 14.8622
+Lap #137: 15.0127
+Lap #138: 14.6373
+Lap #139: 15.4000
+Lap #140: 14.7127
+Lap time over the past 10 laps: Mean: 15.0213, Std: 0.3823
+Avg Lat Error over the past 10 laps: Mean: 0.2915, Std: 0.1313
+Max Lat Error over the past 10 laps: Mean: 1.0733, Std: 0.5804
+Lap #141: 14.7751
+Lap #142: 14.9251
+Lap #143: 14.9249
+Lap #144: 14.8001
+Lap #145: 15.1623
+Lap #146: 14.8000
+Lap #147: 15.4250
+Lap #148: 14.8878
+Lap #149: 15.1499
+Lap #150: 14.6123
+Lap time over the past 10 laps: Mean: 14.9462, Std: 0.2248
+Avg Lat Error over the past 10 laps: Mean: 0.2890, Std: 0.0991
+Max Lat Error over the past 10 laps: Mean: 1.1109, Std: 0.4315
+Lap #151: 15.2751
+Lap #152: 15.0877
+Lap #153: 17.7000
+Lap #154: 14.9000
+Lap #155: 15.0000
+Lap #156: 14.7251
+Lap #157: 17.2750
+Lap #158: 14.9373
+Lap #159: 15.0500
+Lap #160: 14.7878
+Lap time over the past 10 laps: Mean: 15.4738, Std: 1.0218
+Avg Lat Error over the past 10 laps: Mean: 0.3078, Std: 0.0977
+Max Lat Error over the past 10 laps: Mean: 1.2160, Std: 0.4113
+Lap #161: 15.2122
+Lap #162: 14.7378
+Lap #163: 15.0749
+Lap #164: 14.7124
+Lap #165: 15.0876
+Lap #166: 14.6750
+Lap #167: 15.2252
+Lap #168: 14.6372
+Lap #169: 17.3878
+Lap #170: 15.9122
+Lap time over the past 10 laps: Mean: 15.2662, Std: 0.7952
+Avg Lat Error over the past 10 laps: Mean: 0.2454, Std: 0.0827
+Max Lat Error over the past 10 laps: Mean: 0.9275, Std: 0.4776
+Lap #171: 15.0749
+Lap #172: 15.2629
+Lap #173: 14.6998
+Lap #174: 18.1000
+Lap #175: 14.6624
+Lap #176: 17.0001
+Lap #177: 14.6999
+Lap #178: 15.9500
+Lap #179: 14.8130
+Lap #180: 15.4248
+Lap time over the past 10 laps: Mean: 15.5688, Std: 1.0891
+Avg Lat Error over the past 10 laps: Mean: 0.2870, Std: 0.0952
+Max Lat Error over the past 10 laps: Mean: 1.1267, Std: 0.3430
+Lap #181: 14.9873
+Lap #182: 15.2124
+Lap #183: 14.6626
+Lap #184: 15.6998
+Lap #185: 14.7377
+Lap #186: 17.2872
+Lap #187: 14.7752
+Lap #188: 15.4126
+Lap #189: 14.8373
+Lap #190: 17.0629
+Lap time over the past 10 laps: Mean: 15.4675, Std: 0.9092
+Avg Lat Error over the past 10 laps: Mean: 0.3019, Std: 0.0948
+Max Lat Error over the past 10 laps: Mean: 1.2106, Std: 0.2920
+Lap #191: 15.3998
+Lap #192: 15.0373
+Lap #193: 15.1250
+Lap #194: 16.6878
+Lap #195: 15.7749
+Lap #196: 15.0752
+Lap #197: 15.3873
+Lap #198: 14.9626
+Lap #199: 19.4374
+Lap #200: 14.6625
+Lap time over the past 10 laps: Mean: 15.7550, Std: 1.3374
+Avg Lat Error over the past 10 laps: Mean: 0.2558, Std: 0.0440
+Max Lat Error over the past 10 laps: Mean: 0.9978, Std: 0.3766
+Lap #201: 15.5251
+Lap #202: 14.6872
+Lap #203: 15.6377
+Lap #204: 14.7501
+Lap #205: 15.4501
+Lap #206: 14.6000
+Lap #207: 15.0499
+Lap #208: 14.6124
+Lap #209: 15.3126
+Lap #210: 14.9123
+Lap time over the past 10 laps: Mean: 15.0537, Std: 0.3788
+Avg Lat Error over the past 10 laps: Mean: 0.2684, Std: 0.0901
+Max Lat Error over the past 10 laps: Mean: 1.0761, Std: 0.4040
+Lap #211: 14.9749
+Lap #212: 15.2750
+Lap #213: 15.1249
+Lap #214: 14.8000
+Lap #215: 15.0887
+Lap #216: 14.8493
+Lap #217: 16.7873
+Lap #218: 14.8998
+Lap #219: 15.5751
+Lap #220: 14.9249
+Lap time over the past 10 laps: Mean: 15.2300, Std: 0.5634
+Avg Lat Error over the past 10 laps: Mean: 0.3170, Std: 0.1089
+Max Lat Error over the past 10 laps: Mean: 1.2570, Std: 0.4990
+Lap #221: 14.9627
+Lap #222: 14.8375
+Lap #223: 15.0377
+Lap #224: 14.6621
+Lap #225: 15.2627
+Lap #226: 14.7373
+Lap #227: 14.9500
+Lap #228: 14.8127
+Lap #229: 15.6001
+Lap #230: 14.7123
+Lap time over the past 10 laps: Mean: 14.9575, Std: 0.2727
+Avg Lat Error over the past 10 laps: Mean: 0.2812, Std: 0.1148
+Max Lat Error over the past 10 laps: Mean: 1.0370, Std: 0.5721
+Lap #231: 15.1749
