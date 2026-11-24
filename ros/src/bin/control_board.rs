@@ -19,6 +19,9 @@
 //! - `state_dir` (`/tmp/ur-control-board`): module logs and state files. Modules keep running
 //!   when the board exits or crashes; a board started later adopts them from here.
 //! - `stop_on_exit` (false): stop every module when the board exits.
+//! - `autostart_only` (""): start just these modules (`pitwall,sim`), overriding `autostart` flags.
+//! - `beacon` (7690): UDP port of the "here I am" broadcast that viewers use to find the car; 0 = off.
+//! - `car_name` (host name): name in the beacon.
 
 use futures::executor::LocalPool;
 use futures::task::LocalSpawnExt;
@@ -73,6 +76,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         autostart: bool_or(&y, "autostart", false),
         state_dir: str_or(&y, "state_dir", "/tmp/ur-control-board").into(),
         stop_on_exit: bool_or(&y, "stop_on_exit", false),
+        autostart_only: {
+            let v = str_or(&y, "autostart_only", "");
+            if v.is_empty() { None } else { Some(v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()) }
+        },
+        beacon: match unicorn_nodes::node_util::i64_or(&y, "beacon", 7690) { 0 => None, p => Some(p as u16) },
+        car_name: Some(str_or(&y, "car_name", "")).filter(|s| !s.is_empty()),
     };
 
     // Topics the manifest names, with the QoS they need.
