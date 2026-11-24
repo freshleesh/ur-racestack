@@ -5,7 +5,7 @@
 # RViz2 runs with the original stack's pitwall.rviz in unicorn-baseline:jazzy (the only image with
 # RViz2). With --pitwall, the stack also runs pitwall_bridge (TCP server on 0.0.0.0:7400, records
 # the stream on the "car" side to /tmp/claude-view/pitwall_car.urtel) and UR Pitwall
-# (crates/ur-pitwall) runs natively on the host and connects to it. Host networking throughout.
+# (pitwall/ur-pitwall) runs natively on the host and connects to it. Host networking throughout.
 #
 # Usage: ros/view_race.sh [scenario] [duration_s] [--pitwall] [--no-rviz] [--commands]
 #                         [--record FILE] [--no-viewer]
@@ -78,7 +78,8 @@ PHOST="${PITWALL_HOST:-127.0.0.1}"
 PITWALL_BIN=target/unicorn-zoo/release/ur-pitwall
 if [ "$PITWALL" = 1 ] && [ ! -x "$PITWALL_BIN" ]; then
   echo "[view] building ur-pitwall"
-  CARGO_TARGET_DIR=target/unicorn-zoo ~/.cargo/bin/cargo build --release -p ur-pitwall
+  # ur-pitwall lives in the pitwall/ submodule (its own cargo workspace); same target dir as before.
+  (cd pitwall && CARGO_TARGET_DIR=../target/unicorn-zoo ~/.cargo/bin/cargo build --release -p ur-pitwall)
 fi
 
 RVIZ_CFG=/work/unicorn-racing-stack/stack_master/config/pitwall.rviz

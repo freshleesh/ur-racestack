@@ -12,7 +12,7 @@ unicorn-zoo = { path = "../unicorn-zoo" }
 unicorn-zoo-stack = { path = "../unicorn-zoo-stack" }
 unicorn-zoo-learn = { path = "../unicorn-zoo-learn" }
 unicorn-next = { path = "../unicorn-next" }
-ur-telemetry = { path = "../ur-telemetry" }
+ur-telemetry = { path = "../../pitwall/ur-telemetry" }
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml.workspace = true
