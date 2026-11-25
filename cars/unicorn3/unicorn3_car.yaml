@@ -69,7 +69,7 @@ modules:
     nodes: [slam_node]
     launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/slam.launch.xml, "mode:=${slam_mode}", "map:=${slam_map}"]
     grace_s: 10
-    requires: [/scan, /vesc/odom]
+    requires: [/scan, /vesc/odom, /imu/data]
     provides:
       - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 10}
       - {topic: /tracked_pose, type: geometry_msgs/msg/PoseStamped, hz: 10}

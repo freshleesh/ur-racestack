@@ -33,7 +33,7 @@ cars/unicorn3/board.sh --var slam_mode=localization --var slam_map=/work/unicorn
 ```
 
 Not measured yet for the Mid-360: its mount TF, its scan time offset (the slice is stamped at the start of its 100 ms
-frame: slam_node logs "late scan 102 ms"), and the MicroStrain's z axis (the IMU is off in SLAM until checked).
+frame: slam_node logs "late scan 102 ms"), The MicroStrain z axis points up (checked): SLAM takes the heading from its yaw rate.
 
 ## Bench results (2026-11-25, on the stand)
 
