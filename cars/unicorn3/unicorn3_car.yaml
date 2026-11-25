@@ -52,6 +52,15 @@ modules:
     launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/tf.launch.xml]
     provides:
       - {topic: /tf_static, type: tf2_msgs/msg/TFMessage, latched: true}
+  - id: joy
+    name: Gamepad (Xbox)
+    layer: sources
+    description: joy_node on the Xbox wireless gamepad (xone dongle). Switch the pad on with its Xbox button; joy_node picks it up when it connects.
+    nodes: [joy_node]
+    launch: [ros2, run, joy, joy_node, --ros-args, -p, "autorepeat_rate:=20.0"]
+    grace_s: 5
+    provides:
+      - {topic: /joy, type: sensor_msgs/msg/Joy, hz: 0}
   - id: odom
     name: Wheel-odometry pose
     layer: state
