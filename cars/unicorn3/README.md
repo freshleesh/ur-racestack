@@ -20,3 +20,23 @@ Hardware facts and open points:
 - **`base_link -> livox_frame` is not measured** (`sensors/tf.launch.xml`, placeholder = 2D laser mount). Measure
   it before using `/scan` for mapping or localization.
 - Bench buttons (wheels, steering) publish on `/vesc/ackermann_cmd`: stop the drive gate first, wheels off the ground.
+
+## 2D SLAM and the map in Pitwall
+
+The **2D SLAM** module (`slam.launch.xml`) builds a map by default (`--var slam_mode=mapping`); Pitwall's RACE map shows
+the map as it grows (walls white, explored floor tinted) with the current scan on top, and **SCAN ↔ MAP %** (scan points
+on a wall): near 100 % = the pose fits the map, falling = lost or the map is wrong there. Save the map:
+
+```bash
+docker exec ur-cb-stack-1 bash -lc 'ros2 service call /slam/write_map std_srvs/srv/Trigger'   # -> cars/unicorn3/maps/map.pbstream, .pgm/.yaml
+cars/unicorn3/board.sh --var slam_mode=localization --var slam_map=/work/unicorn-rs/cars/unicorn3/maps/map.pbstream ...
+```
+
+Not measured yet for the Mid-360: its mount TF, its scan time offset (the slice is stamped at the start of its 100 ms
+frame: slam_node logs "late scan 102 ms"), and the MicroStrain's z axis (the IMU is off in SLAM until checked).
+
+## Bench results (2026-11-25, on the stand)
+
+`bench_test.py step|timeout|gate` (inside the container). Speed steps 0.5 / 1.0 / 0 m/s: first motion 24-64 ms,
+10-90 % rise 60-80 ms, steady error <= 0.02 m/s. Commands stop with no zero: the wheel stops after 1.29 s (the VESC's
+own timeout + spin-down). Gate running, no deadman, high-level 0.5 m/s for 2 s: 126 gate outputs, all 0, wheel still.
