@@ -20,7 +20,7 @@
 //! | `/lap_data`, `/pitwall/events` | laps, collisions |
 //! | `/global_waypoints` + `ot_sectors_yaml` | track and OT sectors (static) |
 //! | `/map` | occupancy map (static) |
-//! | `/scan` (`scan_hz` > 0 only) | downsampled scan |
+//! | `/scan` (`scan_hz` > 0 only), `/tf_static` | scan in the base frame, `scan_beams` sectors over 360° |
 //!
 //! g-forces: body-frame `ax = dvx/dt − vy·r`, `ay = dvy/dt + vx·r` from odometry, low-pass
 //! filtered (τ = 0.1 s). Timestamps are this machine's ROS clock (system time unless
@@ -29,7 +29,7 @@
 //! Parameters: `bind` (`0.0.0.0:7400`), `car`, `token`, `telemetry_needs_token`,
 //! `allow_commands` (list or comma string), `initial_pose_max_speed` (0.3 m/s),
 //! `max_clients`, `car_hz` (50), `stack_hz` (10), `obstacles_hz` (10), `scan_hz` (0 = off),
-//! `scan_beams` (180), `scan_topic`, `record` (`.urtel` path, empty = off),
+//! `scan_beams` (360), `scan_topic`, `base_frame` (base_link), `record` (`.urtel` path, empty = off),
 //! `ot_sectors_yaml`, `map`.
 
 use futures::executor::LocalPool;
@@ -63,6 +63,8 @@ struct Car {
     s: f64,
     d: f64,
     cmd: (f64, f64),
+    /// Arrival of the last controller command: an old one is shown as 0 (no command), not held.
+    cmd_at: Option<std::time::Instant>,
     applied_steer: f64,
     accel: AccelEstimator,
 }
@@ -180,6 +182,8 @@ impl State {
         };
         let c = if opp { &mut self.opp } else { &mut self.ego };
         let (ax, ay) = c.accel.update(t, vx, vy, r);
+        let stale = !opp && c.cmd_at.map_or(true, |at| at.elapsed().as_secs_f64() > 0.5);
+        let cmd = if stale { (0.0, 0.0) } else { c.cmd };
         Some(Msg::Car(CarState {
             t,
             car: if opp { "opp".into() } else { "ego".into() },
@@ -192,8 +196,8 @@ impl State {
             ax: ax as f32,
             ay: ay as f32,
             steer: c.applied_steer as f32,
-            cmd_steer: c.cmd.0 as f32,
-            cmd_speed: c.cmd.1 as f32,
+            cmd_steer: cmd.0 as f32,
+            cmd_speed: cmd.1 as f32,
             target_speed: tgt,
             s: s as f32,
             d: d as f32,
@@ -247,7 +251,7 @@ fn main() -> NodeResult {
     let allow = str_list(&y, "allow_commands");
     let max_v = f64_or(&y, "initial_pose_max_speed", 0.3);
     let scan_hz = f64_or(&y, "scan_hz", 0.0);
-    let scan_beams = i64_or(&y, "scan_beams", 180).max(8) as usize;
+    let scan_beams = i64_or(&y, "scan_beams", 360).max(8) as usize;
     let record = Some(str_or(&y, "record", ""))
         .filter(|s| !s.is_empty())
         .map(std::path::PathBuf::from);
@@ -365,7 +369,10 @@ fn main() -> NodeResult {
             let mut s = s.borrow_mut();
             let (a, v) = (f64::from(m.drive.steering_angle), f64::from(m.drive.speed));
             match which {
-                0 => s.ego.cmd = (a, v),
+                0 => {
+                    s.ego.cmd = (a, v);
+                    s.ego.cmd_at = Some(std::time::Instant::now());
+                }
                 1 => s.ego.applied_steer = a,
                 _ => {
                     s.opp.cmd = (a, v);
@@ -474,36 +481,66 @@ fn main() -> NodeResult {
         srv.publish(&Msg::Map(img));
     })?;
     if scan_hz > 0.0 {
+        // The scan is sent in the car's base frame (what the viewer draws at the car's pose):
+        // each point is moved by the static TF base_frame -> scan frame (one hop, from
+        // /tf_static), then binned into `scan_beams` equal sectors over 360° (nearest point).
         let topic = str_or(&y, "scan_topic", "/scan");
+        let base = str_or(&y, "base_frame", "base_link");
+        let mounts: Rc<RefCell<std::collections::HashMap<String, (f32, f32, f32)>>> = Rc::default();
+        let mt = mounts.clone();
+        let b = base.clone();
+        on_msg::<r2r::tf2_msgs::msg::TFMessage, _>(&mut node, &sp, "/tf_static", latched_qos(), move |m| {
+            for t in &m.transforms {
+                if t.header.frame_id.trim_start_matches('/') == b {
+                    let q = &t.transform.rotation;
+                    let yaw = (2.0 * (q.w * q.z + q.x * q.y)).atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+                    let v = &t.transform.translation;
+                    mt.borrow_mut().insert(t.child_frame_id.trim_start_matches('/').to_string(), (v.x as f32, v.y as f32, yaw as f32));
+                }
+            }
+        })?;
         let (srv, nw) = (server.clone(), now.clone());
+        let warned = Rc::new(std::cell::Cell::new(false));
         on_msg::<LaserScan, _>(
             &mut node,
             &sp,
             &topic,
             unicorn_nodes::sensor_qos(),
             move |m| {
-                let n = m.ranges.len();
-                if n == 0 {
+                if m.ranges.is_empty() {
                     return;
                 }
-                let step = n.div_ceil(scan_beams).max(1);
-                let ranges_mm = m
-                    .ranges
-                    .iter()
-                    .step_by(step)
-                    .map(|&r| {
-                        if r.is_finite() && r > 0.0 {
-                            (r * 1000.0).min(65535.0) as u16
-                        } else {
-                            0
-                        }
-                    })
-                    .collect();
+                let frame = m.header.frame_id.trim_start_matches('/');
+                let (ox, oy, oyaw) = if frame == base || frame.is_empty() {
+                    (0.0, 0.0, 0.0)
+                } else if let Some(&o) = mounts.borrow().get(frame) {
+                    o
+                } else {
+                    if !warned.replace(true) {
+                        eprintln!("[pitwall] no static TF {base} -> {frame} yet: scan drawn as if the laser were at {base}");
+                    }
+                    (0.0, 0.0, 0.0)
+                };
+                let inc = std::f32::consts::TAU / scan_beams as f32;
+                let mut bins = vec![u16::MAX; scan_beams];
+                let (c, s) = (oyaw.cos(), oyaw.sin());
+                for (i, &r) in m.ranges.iter().enumerate() {
+                    if !(r.is_finite() && r > m.range_min.max(0.01) && r < m.range_max) {
+                        continue;
+                    }
+                    let a = m.angle_min + i as f32 * m.angle_increment;
+                    let (lx, ly) = (r * a.cos(), r * a.sin());
+                    let (bx, by) = (ox + c * lx - s * ly, oy + s * lx + c * ly);
+                    let k = (((by.atan2(bx) + std::f32::consts::PI) / inc) as usize).min(scan_beams - 1);
+                    let mm = (bx.hypot(by) * 1000.0).min(65534.0) as u16;
+                    bins[k] = bins[k].min(mm);
+                }
+                let ranges_mm = bins.into_iter().map(|v| if v == u16::MAX { 0 } else { v }).collect();
                 srv.publish(&Msg::Scan(Scan {
                     t: nw(),
                     car: "ego".into(),
-                    angle_min: m.angle_min,
-                    angle_inc: m.angle_increment * step as f32,
+                    angle_min: -std::f32::consts::PI + inc / 2.0,
+                    angle_inc: inc,
                     ranges_mm,
                 }));
             },
