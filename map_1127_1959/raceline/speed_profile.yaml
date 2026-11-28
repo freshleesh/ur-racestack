@@ -1,0 +1,16 @@
+# settings used by tools/raceline/speed_profile.py for raceline.csv vx/ax
+a_acc: 4.5
+a_dec: 4.5
+a_y: 4.0
+err_per_mps: 0.05
+est_lap_time: 8.18
+half_width: 0.15
+narrow_pad: 0.5
+narrow_width: 0.7
+tight_kappa: 0.6
+v_max: 6.5
+v_narrow: 2.5
+v_proven: 2.0
+v_tight: 2.24
+wall_inflation: 0.1
+width_cap: 0
