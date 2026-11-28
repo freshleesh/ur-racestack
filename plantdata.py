@@ -1,0 +1,57 @@
+"""Steering plant data of an ff run: servo command -> yaw rate, at the IMU rate (100 Hz).
+    load(bag) -> dict(t, r, v, servo, delta)   (cached as <cache>/<bag>_plant.npz)
+  r     : yaw rate about base_link z [rad/s] (MicroStrain data_raw rotated by the bag's TF, gyro bias removed)
+  v     : wheel speed [m/s] (/vesc/odom)
+  servo : /vesc/commands/servo/position actually sent (zero-order hold, receive time)
+  delta : servo converted back to a wheel angle with the car's calibration (offset 0.285, gain -1.0, 2026-11-27)
+Bags: ~/bags/2026_11 (LOCEST_BAGS); IMU / wheel arrays come from loc_data/locest/data.py (LOCEST_CACHE).
+"""
+import os, sys
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', 'loc_data'))
+os.environ.setdefault('LOCEST_BAGS', os.path.expanduser('~/bags/2026_11'))
+from locest.data import load as load_sensors, CACHE, BAGS  # noqa: E402
+
+SERVO_OFFSET, SERVO_GAIN = 0.285, -1.0
+
+
+def _servo(bag):
+    import rosbag2_py
+    from rclpy.serialization import deserialize_message
+    from std_msgs.msg import Float64
+    r = rosbag2_py.SequentialReader()
+    r.open(rosbag2_py.StorageOptions(uri=os.path.join(BAGS, bag), storage_id='mcap'), rosbag2_py.ConverterOptions('cdr', 'cdr'))
+    r.set_filter(rosbag2_py.StorageFilter(topics=['/vesc/commands/servo/position']))
+    out = []
+    while r.has_next():
+        _, d, t = r.read_next(); out.append((t * 1e-9, deserialize_message(d, Float64).data))
+    return np.array(out)
+
+
+def load(bag):
+    f = os.path.join(CACHE, bag + '_plant.npz')
+    if os.path.exists(f):
+        return dict(np.load(f))
+    D = load_sensors(bag)
+    imu, odom = D['imu'], D['odom']
+    S = _servo(bag)
+    t = imu[:, 0]
+    v = np.interp(t, odom[:, 0], odom[:, 1])
+    still = np.abs(v) < 0.02
+    r = imu[:, 1] - (np.median(imu[still, 1]) if still.sum() > 100 else 0.0)
+    j = np.clip(np.searchsorted(S[:, 0], t, side='right') - 1, 0, len(S) - 1)
+    servo = np.where(t >= S[0, 0], S[j, 1], SERVO_OFFSET)
+    delta = (servo - SERVO_OFFSET) / SERVO_GAIN
+    m = (t >= S[0, 0] - 0.5) & (t <= S[-1, 0] + 0.5)
+    out = dict(t=t[m], r=r[m], v=v[m], servo=servo[m], delta=delta[m])
+    np.savez(f, **out)
+    return out
+
+
+if __name__ == '__main__':
+    for b in sys.argv[1:]:
+        P = load(b); mv = P['v'] > 1
+        print(f"{b}: {len(P['t'])} samples {P['t'][-1] - P['t'][0]:.0f} s, driving {mv.mean() * 100:.0f} %, "
+              f"servo {P['servo'].min():.3f}..{P['servo'].max():.3f}, |r| max {np.abs(P['r']).max():.2f}, v max {P['v'].max():.2f}")
