@@ -3,8 +3,8 @@ Bag: ~/bags/mapping/rec_1127_1959 (65 s, 2 laps, max 0.9 m/s by the old speed ga
 - locest/map.npz  2D cell map, locest.mapper n1127m (GL-5 + MicroStrain yaw rate + wheel; no GLIM, map frame = start pose).
                   GL-5 beams -86..-68 and 74..94 deg and < 0.3 m left out (something on the car blocks them).
                   IMU remounted (pitch 90): imu_link rpy (1.5728, 0.0051, 3.1416). Wheel scale 1.539 -> speed_to_erpm_gain 4675.
-- grid/  (and glim/, same image, input of tools/raceline)  0.05 m pgm from the cells, hand-edited in GIMP (orig in laptop paint/).
-         glim/ holds no GLIM data: only the grid copy and .work/dump/traj_lidar.txt (locest trajectory) for make_raceline.py.
+- grid/  0.05 m pgm from the cells, hand-edited in GIMP (orig in laptop paint/); input of tools/raceline together with
+         grid/trajectory.txt (locest trajectory of the mapping run). (Until 2026-11-28 both were also under glim/.)
 - raceline/  track mask = flood fill with walls dilated 0.10 m; gb_optimizer safety width 0.3, curvlim 1.1; speed profile a_y 4 / acc 3 / dec 3.
              24.8 m, v 2.13-5.58 m/s, est lap 9.2 s. Raceline center >= 0.30 m from the GIMP walls.
 - raceline_rejected_sw02_nodilate/  first try (no dilation, safety 0.2): passes 3-4 cm from the stub tip - do not use.
