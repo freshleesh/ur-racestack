@@ -1,0 +1,51 @@
+# ff controller (unicorn_control/ff_core.py). Live-tunable: speed_scale, v_max, tau, zeta, l_min,
+# ff_preview, enabled, resume, learn_g, auto_resume  (ros2 param set /ff_controller <name> <value>).
+/**:
+  ros__parameters:
+    rate: 50.0
+    wheelbase: 0.33
+    # actuation delay [s]: NOT measured yet (bags were RC-driven, no ROS steering command recorded).
+    # racing_adapt notes expect 50-100 ms on the real car; gains soften as tau grows.
+    tau: 0.08
+    # feed-forward curvature preview [s]. Steering = ~50 ms delay + ~280 ms first-order lag
+    # (rec_1121_1943); sim on map_1121_1425: 0.08 -> 25 cm max error at the hairpin exit, 0.2 -> 12 cm,
+    # 0.3 -> 10 cm but closer to walls, 0.4 overshoots. Feedback gains stay on tau.
+    ff_preview: 0.15          # 2026-11-27 rec_1127_2142: turned in early (+13 cm inside on entry) at 5 m/s; was 0.2
+    slip_per_ay: 0.0127       # [rad per m/s^2] body slip compensation in the heading error (rec_1127_2130: course-heading = -0.0127*a_y); 0 = off
+    zeta: 0.9                 # feedback damping
+    l_min: 1.0                # [m] feedback bandwidth limit omega <= v / l_min
+    g0: 1.0                   # with g_table: multiplier on the table (start 1.0); without: the gain itself (was 1.2)
+    learn_g: true
+    learn_ay_max: 3.5         # [m/s^2] no g learning above this |a_y| (tire saturation, plateau 4.47)
+    # Speed-dependent steering gain (understeer), measured 2026-11-23 on map_1123_1442 (rec_1123_2116/2133/2209,
+    # actual / commanded curvature, steering delayed 140 ms): 1.05 at 2 m/s, 0.88 at 3, 0.70 at 4, 0.57 at 5.2.
+    # Steering = atan(L kappa / (g * table(v))). Empty lists = old behaviour (one gain g).
+    # 2026-11-23 23:3x: extended with rec_1123_2311 (first run above 5 m/s): 0.52 at 5.0, 0.43 at 6.0 m/s
+    # 2026-11-27 nuc14 / new VESC, measured rec_1127_2138..2150 (left turns, delay 0.14 s): g_obs 0.94 @2.25, 0.75 @2.75,
+    # 0.69 @3.25, 0.62 @3.75 m/s; above that extrapolated. Was (old car) v [2,3,4,5,6] -> [1.00, 0.89, 0.67, 0.52, 0.43].
+    g_table_v: [1.5, 2.25, 2.75, 3.25, 3.75, 4.5, 6.0]
+    g_table_g: [1.00, 0.94, 0.75, 0.69, 0.62, 0.58, 0.45]
+    g_right: 0.82             # right turns steer ~0.82x of left for the same command (same runs: 0.73/0.94 .. 0.63/0.69)
+    learn_delay: 0.14         # [s] steering command -> yaw rate delay used by the g learner (measured 140 ms)
+    g_min: 0.6
+    g_max: 1.8
+    steer_max_left: 0.275     # 2026-11-27 new VESC: servo left end 0.01 = (0.285-0.01)/1.0 rad (cmd_gate 0.31 is above it)
+    steer_max_right: 0.31
+    steer_rate: 8.0           # [rad/s]
+    speed_scale: 1.0          # x raceline speed profile: the planner (gb_optimizer ggv) sets the speed
+    v_max: 15.0               # [m/s] not a limit on purpose (= raceline v_max); cmd_gate max_speed still caps
+    v_min_cmd: 0.5
+    # ramps only guard against jumps: they must be >= the planner a_acc / a_dec (speed_profile.yaml, 3.0)
+    # or the car arrives at braking zones faster than planned (crash 2026-11-21: decel 3.0 vs plan 4.4)
+    accel: 6.0                # [m/s^2] command ramp up (also the start ramp); >= raceline a_acc 5.0 (2026-11-23)
+    decel: 6.0
+    speed_preview: 0.25       # [s] planned speed this far ahead
+    pose_topic: /kiss_loc/odometry
+    pose_timeout: 0.2         # [s]
+    off_line_stop: false      # true = stop when |e| > max_lateral_error or |e_psi| > max_heading_error (disabled 2026-11-23)
+    max_lateral_error: 0.6    # [m]   -> stop
+    max_heading_error: 1.0    # [rad] -> stop
+    auto_resume: true         # drive again when back on the line and still for resume_hold
+    resume_lateral_error: 0.15  # [m]
+    resume_heading_error: 0.35  # [rad] (20 deg)
+    resume_hold: 1.0          # [s] standing still on the line before it drives off
