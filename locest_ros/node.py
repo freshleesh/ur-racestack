@@ -1,0 +1,261 @@
+"""locest_node: live 2D localization, GL-5 + MicroStrain yaw rate + wheel speed on a distance field map.
+
+Same estimator as the offline evaluation (loc_data/locest, "v3": Cauchy 3 cm, n_eff 80, scan_dt 0):
+  predict at IMU rate (yaw rate about base z + /vesc/odom speed; the wheel odometry's rotation is NOT used),
+  per-beam deskew, MAP Gauss-Newton scan-to-distance-field match with the prediction as prior.
+Map (GLIM 'map' frame, same frame as KISS / raceline):
+  source=cells : maps/<map>/locest/map.npz      (2D mapper output: occupied cell centres + res)
+  source=glim  : maps/<map>/glim/<map>.pcd      (wall band 5-30 cm above the floor of the GLIM 3D map)
+  source=curve : maps/<map>/locest/curves.npz   (track boundaries as closed curves, loc_data/curvemap, 2026-11-28):
+                 signed distance + normal field, back-face check, incidence weight, gate 30 -> 10 cm (curve_est.py).
+                 The curves are published once (latched) on /locest/curves (visualization_msgs/MarkerArray) for RViz.
+Output (does not touch KISS):  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
+  twist = wheel speed + yaw rate), TF map -> locest_base_link.  Point ff_controller at it with pose_topic:=/locest/odometry.
+Start: hold the car still >= 1 s (gyro bias), then give the pose with RViz "2D Pose Estimate" (/initialpose),
+  or let it take the first pose of /kiss_loc/odometry (init_from param, default) if KISS is running.
+"""
+import math
+import os
+import time
+from collections import deque
+
+import numpy as np
+import rclpy
+from geometry_msgs.msg import Point, PoseWithCovarianceStamped, TransformStamped
+from visualization_msgs.msg import Marker, MarkerArray
+from nav_msgs.msg import Odometry
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
+from rclpy.time import Time
+from sensor_msgs.msg import Imu, LaserScan
+from tf2_ros import Buffer, TransformBroadcaster, TransformListener
+
+from locest_ros.curve_est import CurveEstimator, CurveParams
+from locest_ros.estimator import Estimator, Params
+from locest_ros.field import DistanceField
+
+
+def stamp(h):
+    return h.stamp.sec + h.stamp.nanosec * 1e-9
+
+
+def quat_mat(q):
+    x, y, z, w = q.x, q.y, q.z, q.w
+    return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)],
+                     [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)],
+                     [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+
+
+def yaw_of(q):
+    return math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))
+
+
+class LocestNode(Node):
+    def __init__(self):
+        super().__init__('locest')
+        P = lambda n, d: self.declare_parameter(n, d).value
+        self.map_name = P('map', 'map_1121_1425')
+        self.maps_root = os.path.expanduser(P('maps_root', '~/unicorn_ws/maps'))
+        self.source = P('source', 'cells')
+        self.map_frame = P('map_frame', 'map')
+        self.base_frame = P('base_frame', 'base_link')                 # car frame the sensors' TFs refer to
+        self.out_frame = P('child_frame', 'locest_base_link')          # published child frame
+        self.publish_tf = P('publish_tf', True)
+        self.init_from = P('init_from', '/kiss_loc/odometry')          # '' = only /initialpose
+        self.bias_s = P('bias_still_s', 1.0)
+        self.curve = self.source == 'curve'
+        prm = CurveParams() if self.curve else Params()
+        for k, v in list(prm.__dict__.items()):                        # every estimator parameter is a ROS param
+            setattr(prm, k, type(v)(P('est.' + k, v)))
+        prm.init_reg = False
+        self.prm = prm
+        self.F = self.load_map()
+        self.Est = CurveEstimator if self.curve else Estimator
+        if self.curve:
+            self.curve_pub = self.create_publisher(MarkerArray, '/locest/curves', QoSProfile(
+                depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            self.curve_pub.publish(self.curve_markers())
+        self.tfbuf = Buffer(); self.tfl = TransformListener(self.tfbuf, self)
+        self.laser = None; self.Rz = None
+        self.est = None
+        self.imu_still = deque(maxlen=2000)       # (t, w) while the wheels are still, for the gyro bias
+        self.odom = deque(maxlen=400)              # (t, v)
+        self.scans = deque(maxlen=20)
+        self.bias = None
+        self.n_upd = 0; self.n_rej = 0; self.t_upd = deque(maxlen=200); self.inl = deque(maxlen=40)
+        self.pub = self.create_publisher(Odometry, P('odom_topic', '/locest/odometry'), 20)
+        self.tfb = TransformBroadcaster(self)
+        self.create_subscription(LaserScan, P('scan_topic', '/scan'), self.scan_cb, qos_profile_sensor_data)
+        self.create_subscription(Imu, P('imu_topic', '/microstrain/imu/data_raw'), self.imu_cb, qos_profile_sensor_data)
+        self.create_subscription(Odometry, P('wheel_topic', '/vesc/odom'), self.odom_cb, qos_profile_sensor_data)
+        self.create_subscription(PoseWithCovarianceStamped, '/initialpose', self.initpose_cb, 5)
+        if self.init_from:
+            self.create_subscription(Odometry, self.init_from, self.init_from_cb, 5)
+        self.create_timer(2.0, self.status)
+        self.get_logger().info(f'map {self.map_name} ({self.source}), waiting for TFs, IMU bias '
+                               f'(car still {self.bias_s:.1f} s) and an initial pose (2D Pose Estimate or {self.init_from or "-"})')
+
+    # ------------------------------------------------------------------ setup
+    def load_map(self):
+        d = os.path.join(self.maps_root, self.map_name)
+        if self.source == 'glim':
+            f = os.path.join(d, 'glim', self.map_name + '.pcd')
+            F = DistanceField.from_pcd(f)
+        elif self.source == 'curve':
+            from locest_ros.curvefield import CurveField
+            f = os.path.join(d, 'locest', 'curves.npz')
+            F = CurveField.load(f)
+            self.get_logger().info(f'curves: {len(F.curves)} closed curves, ' +
+                                   ', '.join(f'{np.sum(np.hypot(*np.diff(np.vstack([c, c[:1]]), axis=0).T)):.1f} m' for c in F.curves))
+        else:
+            f = os.path.join(d, 'locest', 'map.npz')
+            Z = np.load(f)
+            F = DistanceField.from_cells(Z['cells'], float(Z['res']))
+        self.get_logger().info(f'map: {f}  ({F.W}x{F.H} cells, {F.res} m)')
+        return F
+
+    def curve_markers(self):
+        ma = MarkerArray()
+        for i, c in enumerate(self.F.curves):
+            m = Marker()
+            m.header.frame_id = self.map_frame; m.header.stamp = self.get_clock().now().to_msg()
+            m.ns = 'locest_curves'; m.id = i; m.type = Marker.LINE_STRIP; m.action = Marker.ADD
+            m.pose.orientation.w = 1.0; m.scale.x = 0.03
+            m.color.r, m.color.g, m.color.b, m.color.a = 1.0, 0.85, 0.1, 1.0
+            pts = np.vstack([c[::2], c[:1]])           # 2 cm, closed
+            m.points = [Point(x=float(x), y=float(y), z=0.02) for x, y in pts]
+            ma.markers.append(m)
+        return ma
+
+    def tfs_ready(self):
+        if self.laser is not None:
+            return True
+        try:
+            tl = self.tfbuf.lookup_transform(self.base_frame, 'gl5_laser', Time())
+            ti = self.tfbuf.lookup_transform(self.base_frame, 'imu_link', Time())
+        except Exception:
+            return False
+        t = tl.transform
+        self.laser = (t.translation.x, t.translation.y, yaw_of(t.rotation))
+        self.Rz = quat_mat(ti.transform.rotation)[2]
+        self.get_logger().info(f'gl5_laser in {self.base_frame}: {np.round(self.laser, 3).tolist()}')
+        return True
+
+    def v_at(self, t):
+        if not self.odom:
+            return 0.0
+        a = np.array(self.odom)
+        return float(np.interp(t, a[:, 0], a[:, 1]))
+
+    def start(self, x, y, yaw, why):
+        if self.bias is None:
+            self.get_logger().warn(f'initial pose from {why} ignored: no gyro bias yet (keep the car still)')
+            return
+        if not self.tfs_ready():
+            self.get_logger().warn('initial pose ignored: TF base_link -> gl5_laser / imu_link not available yet')
+            return
+        self.est = self.Est(self.F, self.laser, (x, y, yaw), params=self.prm)
+        self.est.b = self.bias
+        self.scans.clear()
+        self.get_logger().info(f'started from {why}: [{x:.2f} {y:.2f} {math.degrees(yaw):.1f} deg], gyro bias {math.degrees(self.bias):+.3f} deg/s')
+
+    # ------------------------------------------------------------------ callbacks
+    def initpose_cb(self, m):
+        p = m.pose.pose
+        self.start(p.position.x, p.position.y, yaw_of(p.orientation), '/initialpose')
+
+    def init_from_cb(self, m):
+        if self.est is None and self.bias is not None:
+            p = m.pose.pose
+            self.start(p.position.x, p.position.y, yaw_of(p.orientation), self.init_from)
+
+    def odom_cb(self, m):
+        self.odom.append((stamp(m.header), m.twist.twist.linear.x))
+
+    def scan_cb(self, m):
+        self.scans.append((stamp(m.header), m.time_increment, m.angle_min, m.angle_increment,
+                           np.asarray(m.ranges, np.float32)))
+
+    def imu_cb(self, m):
+        if not self.tfs_ready():
+            return
+        t = stamp(m.header)
+        a = m.angular_velocity
+        w = float(self.Rz @ np.array([a.x, a.y, a.z]))
+        v = self.v_at(t)
+        if self.est is None:
+            if abs(v) < 0.02:
+                self.imu_still.append((t, w))
+                if self.imu_still[-1][0] - self.imu_still[0][0] >= self.bias_s:
+                    ws = [q for (tq, q) in self.imu_still if tq > t - self.bias_s]
+                    self.bias = float(np.median(ws))
+            else:
+                self.imu_still.clear()
+            return
+        e = self.est
+        e.predict(t, w, v)
+        while self.scans:
+            s = self.scans[0]
+            t_ref = s[0] + self.prm.scan_dt + s[1] * (len(s[4]) - 1)
+            if t_ref > t:
+                break
+            self.scans.popleft()
+            c0 = time.perf_counter()
+            ok = e.update(s)
+            self.t_upd.append(time.perf_counter() - c0)
+            if e.log:
+                self.inl.append(e.log[-1][1])
+            self.n_upd += 1; self.n_rej += (not ok)
+            if len(e.log) > 200:
+                e.log = e.log[-50:]
+        self.publish(m.header.stamp, v, w - e.b)
+
+    def publish(self, st, v, w):
+        x, y, yaw = self.est.X
+        qz, qw = math.sin(yaw / 2), math.cos(yaw / 2)
+        o = Odometry()
+        o.header.stamp = st; o.header.frame_id = self.map_frame; o.child_frame_id = self.out_frame
+        o.pose.pose.position.x = float(x); o.pose.pose.position.y = float(y)
+        o.pose.pose.orientation.z = qz; o.pose.pose.orientation.w = qw
+        P = self.est.P
+        cov = [0.0] * 36
+        cov[0], cov[1], cov[6], cov[7] = P[0, 0], P[0, 1], P[1, 0], P[1, 1]
+        cov[5], cov[11], cov[30], cov[31], cov[35] = P[0, 2], P[1, 2], P[2, 0], P[2, 1], P[2, 2]
+        o.pose.covariance = [float(c) for c in cov]
+        o.twist.twist.linear.x = float(v); o.twist.twist.angular.z = float(w)
+        self.pub.publish(o)
+        if self.publish_tf:
+            tf = TransformStamped()
+            tf.header = o.header; tf.child_frame_id = self.out_frame
+            tf.transform.translation.x = float(x); tf.transform.translation.y = float(y)
+            tf.transform.rotation.z = qz; tf.transform.rotation.w = qw
+            self.tfb.sendTransform(tf)
+
+    def status(self):
+        if self.est is None:
+            self.get_logger().info(f'waiting: TFs {"ok" if self.laser else "-"}, gyro bias '
+                                   f'{"%+.3f deg/s" % math.degrees(self.bias) if self.bias is not None else "- (keep still)"}, initial pose -',
+                                   throttle_duration_sec=10.0)
+            return
+        um = np.median(self.t_upd) * 1000 if self.t_upd else float('nan')
+        sx, sy, sa = np.sqrt(np.diag(self.est.P))
+        self.get_logger().info(f'scans {self.n_upd} rej {self.n_rej}  inlier {np.median(self.inl) if self.inl else 0:.2f}  '
+                               f'update {um:.1f} ms  sigma {sx*100:.1f}/{sy*100:.1f} cm {math.degrees(sa):.2f} deg',
+                               throttle_duration_sec=10.0)
+
+
+def main():
+    rclpy.init()
+    n = LocestNode()
+    try:
+        rclpy.spin(n)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        n.destroy_node()
+        rclpy.try_shutdown()
+
+
+if __name__ == '__main__':
+    main()
