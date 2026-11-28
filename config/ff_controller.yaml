@@ -6,11 +6,12 @@
     wheelbase: 0.33
     # actuation delay [s]: NOT measured yet (bags were RC-driven, no ROS steering command recorded).
     # racing_adapt notes expect 50-100 ms on the real car; gains soften as tau grows.
-    tau: 0.08
+    tau: 0.08                 # sets the FEEDBACK strength only (omega = 1/(4 tau)); the measured delay is ff_preview / learn_delay
     # feed-forward curvature preview [s]. Steering = ~50 ms delay + ~280 ms first-order lag
     # (rec_1121_1943); sim on map_1121_1425: 0.08 -> 25 cm max error at the hairpin exit, 0.2 -> 12 cm,
     # 0.3 -> 10 cm but closer to walls, 0.4 overshoots. Feedback gains stay on tau.
-    ff_preview: 0.15          # 2026-11-27 rec_1127_2142: turned in early (+13 cm inside on entry) at 5 m/s; was 0.2
+    ff_preview: 0.06          # 2026-11-28 measured steering timing (laptop/ctrl_id): servo cmd -> yaw rate = 0.04 s delay + 0.02 s lag.
+                              # Was 0.15 (11-27 2142: 0.2 turned in 13 cm early, 0.15 still 8.6 cm early)
     slip_per_ay: 0.0127       # [rad per m/s^2] body slip compensation in the heading error (rec_1127_2130: course-heading = -0.0127*a_y); 0 = off
     zeta: 0.9                 # feedback damping
     l_min: 1.0                # [m] feedback bandwidth limit omega <= v / l_min
@@ -26,7 +27,7 @@
     g_table_v: [1.5, 2.25, 2.75, 3.25, 3.75, 4.5, 6.0]
     g_table_g: [1.00, 0.94, 0.75, 0.69, 0.62, 0.58, 0.45]
     g_right: 0.82             # right turns steer ~0.82x of left for the same command (same runs: 0.73/0.94 .. 0.63/0.69)
-    learn_delay: 0.14         # [s] steering command -> yaw rate delay used by the g learner (measured 140 ms)
+    learn_delay: 0.06         # [s] steering command -> yaw rate delay used by the g learner (2026-11-28: 0.04 + 0.02 lag; was 0.14, old car)
     g_min: 0.6
     g_max: 1.8
     steer_max_left: 0.275     # 2026-11-27 new VESC: servo left end 0.01 = (0.285-0.01)/1.0 rad (cmd_gate 0.31 is above it)
