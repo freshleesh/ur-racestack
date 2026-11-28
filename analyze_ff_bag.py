@@ -5,7 +5,7 @@
 
 Uses bag receive times (all topics share the car clock). Reports:
   - steering response: pure delay + first-order lag fit  r = g * LP_T(v tan(delta(t - td)) / L)
-  - per lap: time, lateral error to the raceline (KISS pose), speed, |a_y| = |v r|, steering saturation
+  - per lap: time, lateral error to the raceline (locest pose), speed, |a_y| = |v r|, steering saturation
   - margin: peak |a_y| vs the raceline ggv limit (4.5 m/s^2), where the error is largest
 Writes <out>/ff_analysis.png (map: raceline vs driven, colored by error; time series).
 """
@@ -68,14 +68,14 @@ def main():
     imu_tf = yaml.safe_load(open(os.path.join(WS, 'src/unicorn_bringup/config/sensors_tf.yaml')))['transforms']['imu_link']
     Rb = rpy(imu_tf['roll'], imu_tf['pitch'], imu_tf['yaw'])
 
-    D = read(a.bag, ['/vesc/ackermann_cmd', '/vesc/odom', '/microstrain/imu/data', '/kiss_loc/odometry'])
+    D = read(a.bag, ['/vesc/ackermann_cmd', '/vesc/odom', '/microstrain/imu/data', '/locest/odometry'])
     cmd = np.array([(t, m.drive.steering_angle, m.drive.speed) for t, m in D['/vesc/ackermann_cmd']])
     od = np.array([(t, m.twist.twist.linear.x) for t, m in D['/vesc/odom']])
     im = np.array([(t, (Rb @ [m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z])[2])
                    for t, m in D['/microstrain/imu/data']])
     ps = np.array([(t, m.pose.pose.position.x, m.pose.pose.position.y,
                     math.atan2(2 * (m.pose.pose.orientation.w * m.pose.pose.orientation.z),
-                               1 - 2 * m.pose.pose.orientation.z ** 2)) for t, m in D['/kiss_loc/odometry']])
+                               1 - 2 * m.pose.pose.orientation.z ** 2)) for t, m in D['/locest/odometry']])
     dt = 0.01
     t = np.arange(max(cmd[0, 0], od[0, 0], im[0, 0], ps[0, 0]) + 0.5,
                   min(cmd[-1, 0], od[-1, 0], im[-1, 0], ps[-1, 0]) - 0.5, dt)
