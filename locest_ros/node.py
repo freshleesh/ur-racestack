@@ -3,16 +3,15 @@
 Same estimator as the offline evaluation (loc_data/locest, "v3": Cauchy 3 cm, n_eff 80, scan_dt 0):
   predict at IMU rate (yaw rate about base z + /vesc/odom speed; the wheel odometry's rotation is NOT used),
   per-beam deskew, MAP Gauss-Newton scan-to-distance-field match with the prediction as prior.
-Map (GLIM 'map' frame, same frame as KISS / raceline):
+Map ('map' frame, same frame as the raceline):
   source=cells : maps/<map>/locest/map.npz      (2D mapper output: occupied cell centres + res)
-  source=glim  : maps/<map>/glim/<map>.pcd      (wall band 5-30 cm above the floor of the GLIM 3D map)
   source=curve : maps/<map>/locest/curves.npz   (track boundaries as closed curves, loc_data/curvemap, 2026-11-28):
                  signed distance + normal field, back-face check, incidence weight, gate 30 -> 10 cm (curve_est.py).
                  The curves are published once (latched) on /locest/curves (visualization_msgs/MarkerArray) for RViz.
-Output (does not touch KISS):  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
+Output:  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
   twist = wheel speed + yaw rate), TF map -> locest_base_link.  Point ff_controller at it with pose_topic:=/locest/odometry.
 Start: hold the car still >= 1 s (gyro bias), then give the pose with RViz "2D Pose Estimate" (/initialpose),
-  or let it take the first pose of /kiss_loc/odometry (init_from param, default) if KISS is running.
+  or let it take the first pose of another odometry topic (init_from param, '' = off).
 """
 import math
 import os
@@ -62,7 +61,7 @@ class LocestNode(Node):
         self.base_frame = P('base_frame', 'base_link')                 # car frame the sensors' TFs refer to
         self.out_frame = P('child_frame', 'locest_base_link')          # published child frame
         self.publish_tf = P('publish_tf', True)
-        self.init_from = P('init_from', '/kiss_loc/odometry')          # '' = only /initialpose
+        self.init_from = P('init_from', '')          # '' = only /initialpose
         self.bias_s = P('bias_still_s', 1.0)
         self.curve = self.source == 'curve'
         prm = CurveParams() if self.curve else Params()
@@ -99,10 +98,7 @@ class LocestNode(Node):
     # ------------------------------------------------------------------ setup
     def load_map(self):
         d = os.path.join(self.maps_root, self.map_name)
-        if self.source == 'glim':
-            f = os.path.join(d, 'glim', self.map_name + '.pcd')
-            F = DistanceField.from_pcd(f)
-        elif self.source == 'curve':
+        if self.source == 'curve':
             from locest_ros.curvefield import CurveField
             f = os.path.join(d, 'locest', 'curves.npz')
             F = CurveField.load(f)

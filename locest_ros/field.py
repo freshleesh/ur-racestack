@@ -1,4 +1,4 @@
-"""Continuous distance field of a 2D occupancy map (Cartographer .pgm/.yaml).
+"""Continuous distance field of a 2D occupancy map (.pgm/.yaml grid).
 
 DistanceField(yaml).query(x, y) -> (d, dd/dx, dd/dy) with bilinear interpolation of the Euclidean distance
 transform to the nearest occupied cell (clipped at max_dist). The gradient comes from bilinear interpolation of
@@ -27,23 +27,6 @@ class DistanceField:
         self.H, self.W = d.shape
         self.max_dist = max_dist
         self.occ = occ
-
-    @classmethod
-    def from_pcd(cls, pcd, res=0.05, band=(0.05, 0.30), min_pts=2, max_dist=1.0):
-        """2D wall map from a 3D point cloud map (GLIM): points 5-30 cm above the floor, cells with >= min_pts."""
-        raw = open(pcd, 'rb').read(); i0 = raw.index(b'DATA binary\n') + 12
-        n = int([l.split()[1] for l in raw[:i0].decode().splitlines() if l.startswith('POINTS')][0])
-        xyz = np.frombuffer(raw[i0:i0 + n * 16], dtype='<f4').reshape(-1, 4)[:, :3]
-        h, e = np.histogram(xyz[:, 2], bins=np.arange(xyz[:, 2].min(), xyz[:, 2].max() + 0.02, 0.02))
-        fl = e[np.argmax(h)] + 0.01
-        W = xyz[(xyz[:, 2] > fl + band[0]) & (xyz[:, 2] < fl + band[1])][:, :2].astype(float)
-        f = cls.__new__(cls); f.res = res; f.ox, f.oy = W.min(0) - 2.0
-        c = ((W[:, 0] - f.ox) / res).astype(int); r = ((W[:, 1] - f.oy) / res).astype(int)
-        cnt = np.zeros((r.max() + 40, c.max() + 40), int); np.add.at(cnt, (r, c), 1)
-        f.occ = cnt >= min_pts
-        f.d = np.minimum(distance_transform_edt(~f.occ) * res, max_dist)
-        f.gy, f.gx = np.gradient(f.d, res); f.H, f.W = f.d.shape; f.max_dist = max_dist
-        f.ox -= 0.5 * res * 0; return f
 
     @classmethod
     def from_cells(cls, cells, res, max_dist=1.0):

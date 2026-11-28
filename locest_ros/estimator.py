@@ -23,7 +23,7 @@ import numpy as np
 @dataclass
 class Params:
     sig_v0: float = 0.03          # longitudinal speed noise [m/s] + k * |v|
-    sig_vk: float = 0.02          # tuned 11-23 (GLIM map, 8 bags)
+    sig_vk: float = 0.02          # tuned 11-23 (8 bags)
     sig_lat0: float = 0.05        # lateral slip noise [m/s] + k * |v|
     sig_latk: float = 0.03
     sig_w0: float = 0.03          # yaw rate noise [rad/s] + k * |w|
