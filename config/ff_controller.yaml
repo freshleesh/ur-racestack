@@ -40,7 +40,7 @@
     accel: 6.0                # [m/s^2] command ramp up (also the start ramp); >= raceline a_acc 5.0 (2026-11-23)
     decel: 6.0
     speed_preview: 0.25       # [s] planned speed this far ahead
-    pose_topic: /kiss_loc/odometry
+    pose_topic: /locest/odometry
     pose_timeout: 0.2         # [s]
     off_line_stop: false      # true = stop when |e| > max_lateral_error or |e_psi| > max_heading_error (disabled 2026-11-23)
     max_lateral_error: 0.6    # [m]   -> stop

@@ -2,7 +2,7 @@
 
     ros2 launch unicorn_control ff_controller.launch.py map:=<map> [speed_scale:=0.3]
 
-Inputs : /kiss_loc/odometry (pose in map), /vesc/odom (wheel speed),
+Inputs : /locest/odometry (pose in map), /vesc/odom (wheel speed),
          /microstrain/imu/data (yaw rate, rotated into base_link via TF), raceline maps/<map>/raceline/raceline.csv
 Output : /drive (-> cmd_gate -> VESC)
 Debug  : /ff/raceline (Path, latched), /ff/target (PointStamped: preview point),
@@ -49,9 +49,8 @@ def _quat_mat(q):
 
 
 def static_tf_buffer(node):
-    """tf2 Buffer fed from /tf_static only. A TransformListener also decodes the dynamic /tf (~310 Hz on the
-    car: KISS + Cartographer), which cost this Python node 10-20 % CPU for nothing: only static frames
-    (sensor mounts, map -> carto_map) are looked up here."""
+    """tf2 Buffer fed from /tf_static only. A TransformListener also decodes the dynamic /tf, which cost this
+    Python node 10-20 % CPU for nothing: only static frames (sensor mounts) are looked up here."""
     from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
     from tf2_msgs.msg import TFMessage
     buf = Buffer()
@@ -115,7 +114,7 @@ class FFNode(Node):
         self.latched = None
         self.lap_s, self.lap_t0, self.laps = None, None, 0
         self.buf = static_tf_buffer(self)
-        self.create_subscription(Odometry, P('pose_topic', '/kiss_loc/odometry'), self.pose_cb,
+        self.create_subscription(Odometry, P('pose_topic', '/locest/odometry'), self.pose_cb,
                                  qos_profile_sensor_data)
         self.create_subscription(Odometry, '/vesc/odom', self.wheel_cb, 10)
         self.create_subscription(Imu, '/microstrain/imu/data', self.imu_cb, qos_profile_sensor_data)

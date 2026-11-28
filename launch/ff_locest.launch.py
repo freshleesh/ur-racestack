@@ -1,8 +1,8 @@
-"""ff controller driving on locest (/locest/odometry) instead of KISS. Same config as ff_controller.launch.py.
+"""ff controller driving on locest (/locest/odometry). Same config as ff_controller.launch.py.
 
     ros2 launch unicorn_control ff_locest.launch.py map:=map_1123_1442 [speed_scale:=0.3] [v_max:=2.0]
 
-Needs low_level + locest (manager profile locest_cells / locest_glim). KISS is not needed.
+Needs low_level + locest (manager profile locest_cells / locest_curve).
 """
 import os
 
