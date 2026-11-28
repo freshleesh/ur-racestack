@@ -1,0 +1,11 @@
+# unicorn_manager in the laptop simulator: no launch profiles, only yaml saving + status.
+maps_dir: /tmp/unicorn_sim_maps
+bags_root: /tmp/unicorn_sim_bags
+battery: {cells: 4, cell_warn: 3.6, cell_crit: 3.4}
+vesc_yaml: SIM_RUNTIME/vesc.yaml
+cmd_gate_yaml: SIM_RUNTIME/cmd_gate.yaml
+profiles: {}
+topics:
+  - {topic: /vesc/sensors/core, label: "VESC (sim)", hz: 50, group: sensors}
+  - {topic: /microstrain/imu/data_raw, label: "MicroStrain (sim)", hz: 100, group: sensors}
+  - {topic: /kiss_loc/twist, label: "Localization twist (sim)", hz: 10, group: slam}

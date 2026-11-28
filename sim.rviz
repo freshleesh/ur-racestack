@@ -1,0 +1,61 @@
+Panels:
+  - Class: unicorn_rviz_panels/Longitudinal
+    Name: Longitudinal
+    mass: 3.8
+    dist: 80
+    imu: 0
+  - Class: unicorn_rviz_panels/DriveCmd
+    Name: DriveCmd
+    topic: /drive
+    v: 1.0
+    w: 0.0
+    T: 3.0
+    wheelbase: 0.33
+    v_max: 10.0
+Visualization Manager:
+  Class: ""
+  Global Options:
+    Background Color: 30; 30; 36
+    Fixed Frame: map
+    Frame Rate: 30
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid 1m
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 40
+      Color: 70; 70; 80
+      Reference Frame: <Fixed Frame>
+    - Class: rviz_default_plugins/Odometry
+      Name: Sim car /kiss_loc/odometry
+      Enabled: true
+      Topic:
+        Value: /kiss_loc/odometry
+        Reliability Policy: Reliable
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Depth: 5
+      Keep: 50
+      Position Tolerance: 0.5
+      Angle Tolerance: 1.0
+      Shape:
+        Value: Arrow
+        Color: 60; 160; 255
+        Alpha: 1
+        Shaft Length: 0.4
+        Shaft Radius: 0.03
+        Head Length: 0.1
+        Head Radius: 0.06
+      Covariance:
+        Value: false
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Target Frame: <Fixed Frame>
+      Scale: 12
+      X: 30
+      Y: 0
+Window Geometry:
+  Width: 1600
+  Height: 1000
