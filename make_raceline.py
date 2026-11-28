@@ -6,13 +6,13 @@
     python3 ~/unicorn_ws/tools/raceline/make_raceline.py <map>              # 2. raceline from the mask
         [--safety-width 0.8] [--reverse] [--plot]
 
-Input : maps/<map>/glim/<map>.pgm/.yaml (GLIM 2D grid, map frame = KISS map frame) and the GLIM
-        mapping trajectory maps/<map>/glim/.work/dump/traj_lidar.txt (start pose + driving direction).
+Input : maps/<map>/grid/<map>.pgm/.yaml (2D grid in the map frame) and a driven trajectory
+        maps/<map>/grid/trajectory.txt (rows: t x y ..., start pose + driving direction).
 Output: maps/<map>/raceline/
           track_mask.png/.yaml   drivable region given to gb_optimizer. --prepare writes it (flood fill
                                  from the driven path inside the dilated walls, or just the walls if that
                                  leaks); edit it by hand, it is used as-is afterwards. Same size and
-                                 origin as the GLIM grid. track_mask_base.png = untouched copy.
+                                 origin as the 2D grid. track_mask_base.png = untouched copy.
           global_waypoints.json  same layout as the old stack (centerline, iqp = min curvature,
                                  sp = shortest path, track bounds)
           raceline.csv           min-curvature line for the controller:
@@ -96,29 +96,6 @@ def track_mask(occ, seeds_rc, dilate_cells):
     return free, leaked
 
 
-def raw_walls(pcd, shape, res, org, band_min, band_max, min_pts):
-    """Wall cells from the GLIM .pcd (binary x y z intensity float32): points band_min..band_max above
-    the floor (floor = densest z level), >= min_pts per cell. Row 0 = y origin."""
-    raw = open(pcd, 'rb').read()
-    tag = b'DATA binary\n'
-    i0 = raw.index(tag) + len(tag)
-    hdr = raw[:i0].decode('ascii', 'replace')
-    if 'FIELDS x y z intensity' not in hdr:
-        sys.exit(f'{pcd}: expected FIELDS x y z intensity')
-    n = int([ln.split()[1] for ln in hdr.splitlines() if ln.startswith('POINTS')][0])
-    xyz = np.frombuffer(raw[i0:i0 + n * 16], dtype='<f4').reshape(-1, 4)[:, :3]
-    h, edges = np.histogram(xyz[:, 2], bins=np.arange(xyz[:, 2].min(), xyz[:, 2].max() + 0.02, 0.02))
-    floor = float(edges[np.argmax(h)] + 0.01)
-    b = xyz[(xyz[:, 2] > floor + band_min) & (xyz[:, 2] < floor + band_max)]
-    c = ((b[:, 0] - org[0]) / res).astype(int)
-    r = ((b[:, 1] - org[1]) / res).astype(int)
-    ok = (r >= 0) & (r < shape[0]) & (c >= 0) & (c < shape[1])
-    cnt = np.zeros(shape, np.int32)
-    np.add.at(cnt, (r[ok], c[ok]), 1)
-    print(f'  pcd floor z {floor:.3f}, {len(b)} wall-band points')
-    return cnt >= min_pts
-
-
 def wpnts_rows(arr):
     return [{k: float(getattr(w, k)) if k != 'id' else int(w.id) for k in vars(Wpnt())} for w in arr.wpnts]
 
@@ -126,7 +103,7 @@ def wpnts_rows(arr):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('map')
-    # GLIM grid walls are already dilated ~0.1 m per side (glim_map_pipeline barrier), so this is on top
+    # grid walls may already be thick (~0.1 m per side on the old GLIM grids), so this is on top
     # of that margin. Old stack used 0.8; our duct lanes are only ~0.3-0.45 m wide in the grid.
     ap.add_argument('--safety-width', type=float, default=0.30, help='[m] car width + margin (car 0.30)')
     ap.add_argument('--safety-width-sp', type=float, default=0.30)
@@ -137,26 +114,20 @@ def main():
     ap.add_argument('--reverse', action='store_true', help='raceline against the mapping direction')
     ap.add_argument('--plot', action='store_true', help='save gb_optimizer debug plots (no window)')
     ap.add_argument('--prepare', action='store_true', help='only write the mask to paint, then stop')
-    ap.add_argument('--base', choices=['raw', 'grid'], default='raw',
-                    help='--prepare base: raw = wall points of the GLIM .pcd, undilated (true widths); '
-                         'grid = GLIM 2D grid (walls dilated ~0.1 m) + flood fill')
-    ap.add_argument('--band-min', type=float, default=0.05, help='[m] wall band above the floor (raw)')
-    ap.add_argument('--band-max', type=float, default=0.30)
-    ap.add_argument('--raw-min-pts', type=int, default=2, help='pcd points per cell to call it a wall (raw)')
     ap.add_argument('--curvlim', type=float, default=1.1,
                     help='[1/m] max raceline curvature (car: g 1.21 * tan(0.31) / 0.33 = 1.17, rec_1121_1943); '
                          'gb_optimizer config had 1.5')
     a = ap.parse_args()
 
     mdir = os.path.join(WS, 'maps', a.map)
-    gdir = os.path.join(mdir, 'glim')
+    gdir = os.path.join(mdir, 'grid')
     meta = yaml.safe_load(open(os.path.join(gdir, a.map + '.yaml')))
     res, org = float(meta['resolution']), meta['origin']
     img = np.array(Image.open(os.path.join(gdir, meta['image'])).convert('L'))
     occ_img = (img < 128) if not meta.get('negate', 0) else (img >= 128)
     occ = np.flipud(occ_img)                          # row 0 = y origin (gb_optimizer convention)
 
-    traj = np.loadtxt(os.path.join(gdir, '.work', 'dump', 'traj_lidar.txt'))
+    traj = np.loadtxt(os.path.join(gdir, 'trajectory.txt'))
     xy = traj[:, 1:3]
     rc = np.c_[((xy[:, 1] - org[1]) / res).astype(int), ((xy[:, 0] - org[0]) / res).astype(int)]
     # start pose = first point at least 0.3 m into the run (heading from motion)
@@ -170,20 +141,6 @@ def main():
     if a.prepare:
         if os.path.exists(mask_png):
             sys.exit(f'{mask_png} exists (maybe already painted) - move it away first to re-prepare')
-        if a.base == 'raw':
-            # walls straight from the GLIM 3D map (wall band, no dilation / closing): true lane widths,
-            # gaps are closed by hand when painting. Same size / origin as the GLIM grid.
-            walls = raw_walls(os.path.join(gdir, a.map + '.pcd'), occ.shape, res, org, a.band_min, a.band_max,
-                              a.raw_min_pts)
-            im = Image.fromarray(np.flipud(~walls).astype(np.uint8) * 255)
-            im.save(mask_png)
-            im.save(os.path.join(out, mask_name + '_base.png'))
-            with open(os.path.join(out, mask_name + '.yaml'), 'w') as f:
-                yaml.safe_dump({'image': mask_name + '.png', 'resolution': res, 'origin': [org[0], org[1], 0.0],
-                                'negate': 0, 'occupied_thresh': 0.65, 'free_thresh': 0.196}, f)
-            print(f'raw walls (band {a.band_min}-{a.band_max} m above the floor, >= {a.raw_min_pts} pts/cell, '
-                  f'no dilation): paint {mask_png} ({im.size[0]}x{im.size[1]} px, {res} m/px)')
-            return
         dil = max(0, int(round(a.dilate / res)))
         free, leaked = track_mask(occ, rc, dil)
         while leaked and dil < int(0.3 / res):
@@ -206,7 +163,7 @@ def main():
         sys.exit(f'no {mask_png}: run with --prepare first and paint it')
     m = np.array(Image.open(mask_png).convert('L'))
     if m.shape != occ.shape:
-        sys.exit(f'mask size {m.shape[::-1]} != GLIM grid {occ.shape[::-1]} (do not crop/resize it)')
+        sys.exit(f'mask size {m.shape[::-1]} != grid {occ.shape[::-1]} (do not crop/resize it)')
     free = np.flipud(m >= 128)
     print(f'track mask: {free.sum() * res * res:.1f} m^2 track, '
           f'start ({start[0]:.2f}, {start[1]:.2f}, {math.degrees(start[2]):.0f} deg)')

@@ -14,7 +14,7 @@ Limits, per raceline point:
      with speed, e(v) ~= err_per_mps * v (rec_1121_1943 at 2 m/s: p95 9 cm; sim with the measured
      steering response: p99 ~ 0.05 m per m/s up to 6 m/s). Clearance to the wall
        margin(s) = min(d_left, d_right) + wall_inflation - half_width
-     (d_* are to the GLIM grid walls, which are dilated ~wall_inflation). Cap v <= margin / err_per_mps,
+     (d_* are to the 2D grid walls, which are dilated ~wall_inflation). Cap v <= margin / err_per_mps,
      but never below v_proven (a speed already driven cleanly there).
   2b. narrow sections (default ON): where the TRACK itself is narrow (d_left + d_right < narrow_width,
      e.g. the duct lanes, 0.4-0.6 m), v <= v_narrow, extended narrow_pad metres before/after.
@@ -95,7 +95,7 @@ def main():
     ap.add_argument('--v-narrow', type=float, default=2.5, help='[m/s] speed cap in narrow sections')
     ap.add_argument('--narrow-pad', type=float, default=0.5, help='[m] extend narrow sections before/after')
     ap.add_argument('--half-width', type=float, default=0.15, help='[m] half car width')
-    ap.add_argument('--wall-inflation', type=float, default=0.10, help='[m] GLIM grid wall dilation')
+    ap.add_argument('--wall-inflation', type=float, default=0.10, help='[m] 2D grid wall dilation')
     ap.add_argument('--err-per-mps', type=float, default=0.05, help='[m per m/s] lateral error growth')
     ap.add_argument('--v-proven', type=float, default=2.0,
                     help='[m/s] width cap floor: driven cleanly everywhere (rec_1121_1943, 4+ laps at 2.0)')
