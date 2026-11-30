@@ -3,7 +3,7 @@
   r     : yaw rate about base_link z [rad/s] (MicroStrain data_raw rotated by the bag's TF, gyro bias removed)
   v     : wheel speed [m/s] (/vesc/odom)
   servo : /vesc/commands/servo/position actually sent (zero-order hold, receive time)
-  delta : servo converted back to a wheel angle with the car's calibration (offset 0.285, gain -1.0, 2026-11-27)
+  delta : servo converted back to a wheel angle with the car's calibration (servo_offset(bag), gain -1.0)
 Bags: ~/bags/2026_11 (LOCEST_BAGS); IMU / wheel arrays come from loc_data/locest/data.py (LOCEST_CACHE).
 """
 import os, sys
@@ -14,7 +14,12 @@ sys.path.insert(0, os.path.join(HERE, '..', 'loc_data'))
 os.environ.setdefault('LOCEST_BAGS', os.path.expanduser('~/bags/2026_11'))
 from locest.data import load as load_sensors, CACHE, BAGS  # noqa: E402
 
-SERVO_OFFSET, SERVO_GAIN = 0.285, -1.0
+SERVO_OFFSET, SERVO_GAIN = 0.285, -1.0   # bags up to 2026-11-28
+
+
+def servo_offset(bag):
+    # servo horn re-seated 2026-11-30 ~15:00: centre 0.463 (range 0.06..0.89), gain still -1.0 (not re-measured)
+    return 0.463 if bag >= 'rec_1130_1500' else SERVO_OFFSET
 
 
 def _servo(bag):
@@ -45,8 +50,9 @@ def load(bag):
     still = np.abs(v) < 0.02
     r = ri - (np.median(ri[still]) if still.sum() > 100 else 0.0)
     j = np.clip(np.searchsorted(S[:, 0], t, side='right') - 1, 0, len(S) - 1)
-    servo = np.where(t >= S[0, 0], S[j, 1], SERVO_OFFSET)
-    delta = (servo - SERVO_OFFSET) / SERVO_GAIN
+    off = servo_offset(bag)
+    servo = np.where(t >= S[0, 0], S[j, 1], off)
+    delta = (servo - off) / SERVO_GAIN
     m = (t >= S[0, 0] - 0.5) & (t <= S[-1, 0] + 0.5)
     out = dict(t=t[m], r=r[m], v=v[m], servo=servo[m], delta=delta[m])
     np.savez(f, **out)
