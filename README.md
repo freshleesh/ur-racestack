@@ -39,3 +39,9 @@ Right / left steering ratio is consistently ~0.79 (all fits), close to the confi
 - Rear slip from ground velocity: beta(base_link) = lr kappa - D_r a_y with lr 0.01-0.02 m (base_link ~ rear axle) and
   D_r = 0.025-0.028 rad per m/s^2 on all 5 runs (config slip_per_ay 0.0127 was measured differently on 11-27).
 - Fitted compact set: c_right ~0.77, understeer D = D_f - D_r ~0.0065 with a_max ~6-7 m/s^2 (or 0.0096 linear), D_r ~0.026.
+
+## 2026-11-30: steering limit in the speed profile (steerlimit.py, tools/raceline/speed_profile.py --steer-margin)
+- U-turns (all left): model feed-forward demand at 2.21 m/s = 0.258 rad = 94 % of the 0.275 limit -> servo at the limit
+  3-9 % of the time (2150/2203/2216/1350); 2207 at 2.36 m/s = 97-99 % -> 30 %. Margin 0.94 = what the car drove cleanly.
+- speed_profile.py --steer-margin 0.94 (no --tight-kappa): U-turn apex 2.20 m/s (hand cap 2.24), but faster where
+  |kappa| is 0.6-0.7, est lap 8.15 s vs 8.18 s; 0.96 -> 2.29 m/s, 8.07 s; 0.92 -> 2.08, 8.26 s. Not installed on the car.
