@@ -22,7 +22,8 @@ def _nodes(context):
                   parameters=[{'map': name, 'maps_root': root, 'source': LaunchConfiguration('source'),
                                'init_from': LaunchConfiguration('init_from'),
                                'child_frame': LaunchConfiguration('child_frame'),
-                               'est.min_range': float(LaunchConfiguration('min_range').perform(context))}])]
+                               'est.min_range': float(LaunchConfiguration('min_range').perform(context)),
+                               'est.max_range': float(LaunchConfiguration('max_range').perform(context))}])]
     # 2D grid for RViz (maps/<map>/grid/<map>.yaml)
     grid = os.path.join(root, name, 'grid', name + '.yaml')
     if LaunchConfiguration('grid').perform(context).lower() in ('1', 'true') and os.path.isfile(grid):
@@ -44,6 +45,9 @@ def generate_launch_description():
         DeclareLaunchArgument('grid', default_value='true'),
         # GL-5 beams closer than this are dropped: since 2026-11-27 something on the car blocks ~+-75..90 deg at 0.12-0.14 m
         DeclareLaunchArgument('min_range', default_value='0.3'),
+        # beams farther than this are dropped (2026-11-30: curve map replays 1350 / 1657 at 5 m vs 12 m: lateral within
+        # 1.2 cm, longitudinal up to 9-12 cm ahead on the left straight, back in sync at the U-turn; 12 m = old behaviour)
+        DeclareLaunchArgument('max_range', default_value='5.0'),
         # base_link = locest is THE localization (map -> base_link, connects the sensor TF tree).
         # locest_base_link = runs next to another localization for comparison.
         DeclareLaunchArgument('child_frame', default_value='locest_base_link'),
