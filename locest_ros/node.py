@@ -85,6 +85,9 @@ class LocestNode(Node):
         self.n_upd = 0; self.n_rej = 0; self.t_upd = deque(maxlen=200); self.inl = deque(maxlen=40)
         self.pub = self.create_publisher(Odometry, P('odom_topic', '/locest/odometry'), 20)
         self.tfb = TransformBroadcaster(self)
+        # the scan as locest sees it (beams outside est.min_range..est.max_range -> inf), same frame as /scan: for RViz
+        out = P('scan_out_topic', '/locest/scan')
+        self.scan_pub = self.create_publisher(LaserScan, out, qos_profile_sensor_data) if out else None
         self.create_subscription(LaserScan, P('scan_topic', '/scan'), self.scan_cb, qos_profile_sensor_data)
         self.create_subscription(Imu, P('imu_topic', '/microstrain/imu/data_raw'), self.imu_cb, qos_profile_sensor_data)
         self.create_subscription(Odometry, P('wheel_topic', '/vesc/odom'), self.odom_cb, qos_profile_sensor_data)
@@ -170,8 +173,14 @@ class LocestNode(Node):
         self.odom.append((stamp(m.header), m.twist.twist.linear.x))
 
     def scan_cb(self, m):
-        self.scans.append((stamp(m.header), m.time_increment, m.angle_min, m.angle_increment,
-                           np.asarray(m.ranges, np.float32)))
+        r = np.asarray(m.ranges, np.float32)
+        self.scans.append((stamp(m.header), m.time_increment, m.angle_min, m.angle_increment, r))
+        if self.scan_pub is not None:
+            rr = r.copy(); rr[~((rr > self.prm.min_range) & (rr < self.prm.max_range))] = np.inf
+            m.ranges = rr.tolist(); m.range_min = float(self.prm.min_range); m.range_max = float(self.prm.max_range)
+            if len(m.intensities) == len(rr):
+                ii = np.asarray(m.intensities, np.float32); ii[~np.isfinite(rr)] = 0.0; m.intensities = ii.tolist()
+            self.scan_pub.publish(m)
 
     def imu_cb(self, m):
         if not self.tfs_ready():
