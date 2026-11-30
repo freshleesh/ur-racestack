@@ -21,6 +21,11 @@ Limits, per raceline point:
      rec_1121_2043: out of the hairpin at 4-6 m/s the car drifted 16 cm right then 41 cm left into the
      duct wall (feedback too weak at that speed for a 10-20 cm margin); at 2 m/s it was clean.
      Wide straights are not affected (unlike 2., which looks at the raceline's distance to the wall).
+  2c. steering limit (2026-11-30, laptop/ctrl_id): the servo command the tyre model needs for kappa at speed v,
+       wheel = atan(L kappa) + D a_y / (1 - (a_y / a_max)^2),  command = wheel / c_side,
+     must stay <= steer_margin * steer limit of that side. Replaces the hand cap --tight-kappa / --v-tight.
+     (5 runs: feed-forward demand 94 % of the left limit -> servo at the limit 3-9 % of the time in the U-turns,
+     97-99 % -> 30 %; so steer_margin 0.94 is what the car drove cleanly.)
   3. v_max
   4. backward pass with braking a_dec, forward pass with a_acc, both inside the friction ellipse
      (a_x available = a_x_max * sqrt(1 - (v^2 kappa / a_y)^2)). Closed loop: passes repeated.
@@ -40,7 +45,7 @@ COLS = ['s_m', 'x_m', 'y_m', 'psi_rad', 'kappa_radpm', 'vx_mps', 'ax_mps2', 'd_l
 
 
 def profile(kappa, ds, margin, a_y, a_acc, a_dec, v_max, err_per_mps, v_proven, v_min=0.5, width_cap=False,
-            narrow=None, v_narrow=None, tight_kappa=0.0, v_tight=None):
+            narrow=None, v_narrow=None, tight_kappa=0.0, v_tight=None, v_steer=None):
     """Closed-loop speed profile. Returns v, ax, and the binding limit per point."""
     n = len(kappa)
     k = np.maximum(np.abs(kappa), 1e-6)
@@ -60,6 +65,10 @@ def profile(kappa, ds, margin, a_y, a_acc, a_dec, v_max, err_per_mps, v_proven, 
         m = (np.abs(kappa) >= tight_kappa) & (cap > v_tight)
         cap = np.where(m, v_tight, cap)
         why = np.where(m, 'tight', why)
+    if v_steer is not None:                              # steering-limit cap (model based)
+        m = cap > v_steer
+        cap = np.where(m, np.maximum(v_steer, v_min), cap)
+        why = np.where(m, 'steer', why)
     v = cap.copy()
 
     def ax_avail(vv, kk, a):
@@ -79,6 +88,28 @@ def profile(kappa, ds, margin, a_y, a_acc, a_dec, v_max, err_per_mps, v_proven, 
                 v[i] = vf
     ax = (np.roll(v, -1) ** 2 - v ** 2) / (2 * ds)
     return v, ax, cap, why
+
+
+def steer_cap(kappa, L, D, a_max, c_right, lim_left, lim_right, margin, v_hi=20.0):
+    """Highest speed at which the needed servo command stays within margin x limit (inf = never binding,
+    0 = the geometry alone needs more than the limit)."""
+    k = np.asarray(kappa, float)
+    lim = np.where(k >= 0, lim_left, lim_right) * margin
+    c = np.where(k >= 0, 1.0, c_right)
+
+    def need(v):
+        ay = v * v * k
+        wheel = np.arctan(L * k) + D * ay / np.maximum(1.0 - (ay / a_max) ** 2, 0.15)
+        return np.abs(wheel) / c
+
+    lo = np.zeros_like(k); hi = np.full_like(k, v_hi)
+    ok_hi = need(hi) <= lim
+    for _ in range(50):
+        mid = 0.5 * (lo + hi)
+        good = need(mid) <= lim
+        lo = np.where(good, mid, lo); hi = np.where(good, hi, mid)
+    v = np.where(ok_hi, np.inf, lo)
+    return np.where(need(np.zeros_like(k)) > lim, 0.0, v)
 
 
 def main():
@@ -102,6 +133,15 @@ def main():
     ap.add_argument('--tight-kappa', type=float, default=0.0,
                     help='[1/m] |kappa| >= this = tight corner (steering near its lock), capped at --v-tight (0 = off)')
     ap.add_argument('--v-tight', type=float, default=0.0, help='[m/s] speed cap in tight corners')
+    ap.add_argument('--steer-margin', type=float, default=0.0,
+                    help='> 0: steering-limit cap at this share of the servo limit (0.94 = driven cleanly; 0 = off)')
+    ap.add_argument('--steer-left', type=float, default=0.275, help='[rad] servo command limit, left')
+    ap.add_argument('--steer-right', type=float, default=0.31, help='[rad] servo command limit, right')
+    ap.add_argument('--understeer-d', type=float, default=0.0065, help='[rad per m/s^2] D = D_f - D_r (ctrl_id)')
+    ap.add_argument('--a-max', type=float, default=6.2, help='[m/s^2] tyre limit in the understeer term (ctrl_id)')
+    ap.add_argument('--c-right', type=float, default=0.778, help='right-turn wheel angle per command (ctrl_id)')
+    ap.add_argument('--wheelbase', type=float, default=0.33)
+    ap.add_argument('--out', default='', help='write raceline.csv / yaml / png into this directory instead (dry run)')
     a = ap.parse_args()
 
     d = os.path.join(WS, 'maps', a.map, 'raceline')
@@ -121,11 +161,20 @@ def main():
         idx = np.nonzero(narrow)[0]
         dd = np.abs(s_[:, None] - s_[idx][None, :])
         narrow = np.min(np.minimum(dd, L_ - dd), axis=1) <= a.narrow_pad
+    vs = None
+    if a.steer_margin > 0:
+        vs = steer_cap(A['kappa_radpm'], a.wheelbase, a.understeer_d, a.a_max, a.c_right, a.steer_left, a.steer_right,
+                       a.steer_margin)
+        if (vs == 0).any():
+            print(f'  WARNING: {int((vs == 0).sum())} points need more than {a.steer_margin:.2f} x the steering limit '
+                  f'even standing still (raceline too tight): held at v_min')
     v, ax, cap, why = profile(A['kappa_radpm'], ds, margin, a.a_y, a.a_acc, a.a_dec, a.v_max,
                               a.err_per_mps, a.v_proven, width_cap=bool(a.width_cap), narrow=narrow,
-                              v_narrow=a.v_narrow, tight_kappa=a.tight_kappa, v_tight=a.v_tight)
+                              v_narrow=a.v_narrow, tight_kappa=a.tight_kappa, v_tight=a.v_tight, v_steer=vs)
     t_lap = float(np.sum(ds / np.maximum(0.5 * (v + np.roll(v, -1)), 0.1)))
     A['vx_mps'], A['ax_mps2'] = v, ax
+    if a.out:
+        d = a.out; os.makedirs(d, exist_ok=True); f = os.path.join(d, 'raceline.csv')
     with open(f, 'w', newline='') as fh:
         w = csv.writer(fh)
         w.writerow(COLS)
@@ -133,7 +182,8 @@ def main():
             w.writerow([f'{A[c][i]:.4f}' for c in COLS])
     settings = {k: getattr(a, k) for k in ('a_y', 'a_acc', 'a_dec', 'v_max', 'width_cap', 'narrow_width',
                                             'v_narrow', 'narrow_pad', 'half_width', 'wall_inflation',
-                                            'err_per_mps', 'v_proven', 'tight_kappa', 'v_tight')}
+                                            'err_per_mps', 'v_proven', 'tight_kappa', 'v_tight', 'steer_margin',
+                                            'steer_left', 'steer_right', 'understeer_d', 'a_max', 'c_right')}
     settings['est_lap_time'] = round(t_lap, 2)
     with open(os.path.join(d, 'speed_profile.yaml'), 'w') as fh:
         fh.write('# settings used by tools/raceline/speed_profile.py for raceline.csv vx/ax\n')
@@ -146,7 +196,7 @@ def main():
         edges = np.flatnonzero(np.diff(np.r_[0, narrow.astype(int), 0]))
         segs = [(A['s_m'][a0], A['s_m'][min(b0, len(narrow)) - 1]) for a0, b0 in zip(edges[::2], edges[1::2])]
         print('  narrow sections (s m): ' + ', '.join(f'{x:.1f}-{y:.1f}' for x, y in segs))
-    for name in ('width', 'narrow', 'curvature', 'v_max'):
+    for name in ('width', 'narrow', 'tight', 'steer', 'curvature', 'v_max'):
         m = why == name
         print(f'  limit {name:9s}: {m.mean() * 100:4.0f}% of points')
     lo = margin < a.v_proven * a.err_per_mps
