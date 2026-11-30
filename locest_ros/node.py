@@ -23,6 +23,7 @@ import rclpy
 from geometry_msgs.msg import Point, PoseWithCovarianceStamped, TransformStamped
 from visualization_msgs.msg import Marker, MarkerArray
 from nav_msgs.msg import Odometry
+from rcl_interfaces.msg import SetParametersResult
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
@@ -69,6 +70,7 @@ class LocestNode(Node):
             setattr(prm, k, type(v)(P('est.' + k, v)))
         prm.init_reg = False
         self.prm = prm
+        self.add_on_set_parameters_callback(self.on_params)
         self.F = self.load_map()
         self.Est = CurveEstimator if self.curve else Estimator
         if self.curve:
@@ -97,6 +99,25 @@ class LocestNode(Node):
         self.create_timer(2.0, self.status)
         self.get_logger().info(f'map {self.map_name} ({self.source}), waiting for TFs, IMU bias '
                                f'(car still {self.bias_s:.1f} s) and an initial pose (2D Pose Estimate or {self.init_from or "-"})')
+
+    def on_params(self, params):
+        # est.* live (2026-11-30): e.g. ros2 param set /locest est.max_range 3.0 -> next scan, no restart / re-init.
+        # The estimator holds this same Params object, so the change applies to the running estimate.
+        new = {}
+        for q in params:
+            if not q.name.startswith('est.'):
+                continue
+            k = q.name[4:]
+            if not hasattr(self.prm, k):
+                return SetParametersResult(successful=False, reason=f'unknown estimator parameter {k}')
+            try:
+                new[k] = type(getattr(self.prm, k))(q.value)
+            except (TypeError, ValueError) as e:
+                return SetParametersResult(successful=False, reason=f'{k}: {e}')
+        for k, v in new.items():
+            setattr(self.prm, k, v)
+            self.get_logger().info(f'est.{k} = {v}')
+        return SetParametersResult(successful=True)
 
     # ------------------------------------------------------------------ setup
     def load_map(self):
