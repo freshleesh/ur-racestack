@@ -45,3 +45,14 @@ Right / left steering ratio is consistently ~0.79 (all fits), close to the confi
   3-9 % of the time (2150/2203/2216/1350); 2207 at 2.36 m/s = 97-99 % -> 30 %. Margin 0.94 = what the car drove cleanly.
 - speed_profile.py --steer-margin 0.94 (no --tight-kappa): U-turn apex 2.20 m/s (hand cap 2.24), but faster where
   |kappa| is 0.6-0.7, est lap 8.15 s vs 8.18 s; 0.96 -> 2.29 m/s, 8.07 s; 0.92 -> 2.08, 8.26 s. Not installed on the car.
+
+## 2026-11-30: closed-loop simulator (sim.py)
+Identified car (steering delay 0.03 + lag 0.02, c_right 0.778, understeer D 0.0065 / a_max 6.2, rear slip D_r 0.026,
+speed = 1st-order 0.20 s of the command delayed 0.06 s, decel <= 4.0, wheel spin / lock in the speed reading) driven by
+the car's own ff_core.py at 50 Hz with locest-like pose noise.
+Validation with the 11-27/28 config (ff_preview 0.15, learn_delay 0.14) against rec_1127_2216 / rec_1128_1350:
+lap 8.35 vs 8.49 / 8.43 s, |e| mean 5.8 vs 6.5 / 6.3, p95 12.2 vs 11.8 / 12.5 cm; mean e(s) profile correlation 0.76 /
+0.77, rms difference 4.3 / 4.8 cm (the error waves appear ~0.5-1 m earlier and smaller around s 8-14 m).
+Sim comparison (3 seeds): preview 0.15: lap 8.35, |e| 5.8 / p95 11.9 | 0.06 (on the car now): 8.44, 7.1 / 11.3 |
+0.10: 8.40, 6.0 / 10.1 (lowest p95 and max) | 0.03: 8.48, 8.3 / 14.2 | 0.06 + slip_per_ay 0.026: 8.30, 5.3 / 12.6,
+bias 0. -> the curvature preview needs more than the actuator delay (yaw build-up): ~0.10 s in the sim.
