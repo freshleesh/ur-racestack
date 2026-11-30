@@ -25,3 +25,17 @@ Residual split (2216 / 1350): ~0.11-0.12 rad/s is chassis vibration above 5 Hz (
 for control); below 1 Hz the car table is left with 0.093 / 0.096, one K with 0.122 / 0.129 (yaw rate rms 1.15):
 the speed table shape carries real information that one understeer constant does not.
 Right / left steering ratio is consistently ~0.79 (all fits), close to the configured g_right 0.82.
+
+## 2026-11-30: timing fix, tyre model comparison (tiremodel.py)
+- FIX: the IMU stamps alternate 6 / 12 ms (mean 10 ms); everything used 'median dt' = 12 ms. plantdata now resamples to a
+  uniform 100 Hz grid (cache *_plant2.npz). Re-measured timing: delay 0.03 s + lag 0.02 s (R^2 0.936), unchanged in
+  practice (ff_preview 0.06 stays).
+- Wheel vs ground speed (locest curve-map replay poses): steady 1.00, accelerating +5..8 %, braking -2 %.
+- Inverse steering model, wheel-angle error on the test run (1350), ground speed:
+  car speed table 18.3 mrad | free speed table 18.5 | understeer constant 22.0-22.3 | + tyre limit a_max 21.4 |
+  + friction circle (a_x) 21.0 | + load transfer 20.9 | free a_y table 21.1 | steering map + D 20.5.
+  -> a_x effects are negligible; the speed table's extra ~3 mrad is corner-specific (its values are not monotonic in v),
+  not tyre physics: it will not carry to another track.
+- Rear slip from ground velocity: beta(base_link) = lr kappa - D_r a_y with lr 0.01-0.02 m (base_link ~ rear axle) and
+  D_r = 0.025-0.028 rad per m/s^2 on all 5 runs (config slip_per_ay 0.0127 was measured differently on 11-27).
+- Fitted compact set: c_right ~0.77, understeer D = D_f - D_r ~0.0065 with a_max ~6-7 m/s^2 (or 0.0096 linear), D_r ~0.026.

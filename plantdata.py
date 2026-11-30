@@ -1,5 +1,5 @@
-"""Steering plant data of an ff run: servo command -> yaw rate, at the IMU rate (100 Hz).
-    load(bag) -> dict(t, r, v, servo, delta)   (cached as <cache>/<bag>_plant.npz)
+"""Steering plant data of an ff run: servo command -> yaw rate, on a uniform 100 Hz grid.
+    load(bag) -> dict(t, r, v, servo, delta)   (cached as <cache>/<bag>_plant2.npz)
   r     : yaw rate about base_link z [rad/s] (MicroStrain data_raw rotated by the bag's TF, gyro bias removed)
   v     : wheel speed [m/s] (/vesc/odom)
   servo : /vesc/commands/servo/position actually sent (zero-order hold, receive time)
@@ -31,16 +31,19 @@ def _servo(bag):
 
 
 def load(bag):
-    f = os.path.join(CACHE, bag + '_plant.npz')
+    f = os.path.join(CACHE, bag + '_plant2.npz')
     if os.path.exists(f):
         return dict(np.load(f))
     D = load_sensors(bag)
     imu, odom = D['imu'], D['odom']
     S = _servo(bag)
-    t = imu[:, 0]
+    # uniform 100 Hz grid: the IMU stamps alternate 6 / 12 ms (mean 10 ms), so 'median dt' is wrong (fixed 2026-11-30)
+    ti = imu[:, 0]; o = np.argsort(ti, kind='stable'); ti = ti[o]; wi = imu[o, 1]
+    t = np.arange(ti[0], ti[-1], 0.01)
     v = np.interp(t, odom[:, 0], odom[:, 1])
+    ri = np.interp(t, ti, wi)
     still = np.abs(v) < 0.02
-    r = imu[:, 1] - (np.median(imu[still, 1]) if still.sum() > 100 else 0.0)
+    r = ri - (np.median(ri[still]) if still.sum() > 100 else 0.0)
     j = np.clip(np.searchsorted(S[:, 0], t, side='right') - 1, 0, len(S) - 1)
     servo = np.where(t >= S[0, 0], S[j, 1], SERVO_OFFSET)
     delta = (servo - SERVO_OFFSET) / SERVO_GAIN
