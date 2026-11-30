@@ -26,12 +26,12 @@
     # 0.69 @3.25, 0.62 @3.75 m/s; above that extrapolated. Was (old car) v [2,3,4,5,6] -> [1.00, 0.89, 0.67, 0.52, 0.43].
     g_table_v: [1.5, 2.25, 2.75, 3.25, 3.75, 4.5, 6.0]
     g_table_g: [1.00, 0.94, 0.75, 0.69, 0.62, 0.58, 0.45]
-    g_right: 0.82             # right turns steer ~0.82x of left for the same command (same runs: 0.73/0.94 .. 0.63/0.69)
+    g_right: 1.0              # 2026-11-30 servo re-centred (0.06 / 0.463 / 0.89, travel 0.403 / 0.427): asymmetry fixed in hardware. Was 0.82
     learn_delay: 0.06         # [s] steering command -> yaw rate delay used by the g learner (2026-11-28: 0.04 + 0.02 lag; was 0.14, old car)
     g_min: 0.6
     g_max: 1.8
-    steer_max_left: 0.275     # 2026-11-27 new VESC: servo left end 0.01 = (0.285-0.01)/1.0 rad (cmd_gate 0.31 is above it)
-    steer_max_right: 0.31
+    steer_max_left: 0.38      # 2026-11-30 re-centred servo: command range to the ends 0.403 / 0.427 rad at gain -1.0; 0.38 leaves room
+    steer_max_right: 0.38     # if the true gain changed (re-measure from the next ff bag). Was 0.275 / 0.31
     steer_rate: 8.0           # [rad/s]
     speed_scale: 1.0          # x raceline speed profile: the planner (gb_optimizer ggv) sets the speed
     v_max: 15.0               # [m/s] not a limit on purpose (= raceline v_max); cmd_gate max_speed still caps
