@@ -56,3 +56,8 @@ lap 8.35 vs 8.49 / 8.43 s, |e| mean 5.8 vs 6.5 / 6.3, p95 12.2 vs 11.8 / 12.5 cm
 Sim comparison (3 seeds): preview 0.15: lap 8.35, |e| 5.8 / p95 11.9 | 0.06 (on the car now): 8.44, 7.1 / 11.3 |
 0.10: 8.40, 6.0 / 10.1 (lowest p95 and max) | 0.03: 8.48, 8.3 / 14.2 | 0.06 + slip_per_ay 0.026: 8.30, 5.3 / 12.6,
 bias 0. -> the curvature preview needs more than the actuator delay (yaw build-up): ~0.10 s in the sim.
+Speed profile x preview (sim, 3 seeds; learn_delay 0.06):
+  hand cap 2.24 (car now): 0.15 -> lap 8.35, p95 11.1 / max 11.7 | 0.10 -> 8.40, 10.1 / 11.1 | 0.06 -> 8.44, 11.3 / 12.5
+  model --steer-margin 0.94: 0.15 -> 8.31, 10.8 / 11.6 | 0.10 -> 8.36, 9.8 / 10.3 | 0.06 -> 8.41, 11.4 / 12.6
+  model --steer-margin 0.96: 0.15 -> 8.27, 13.3 / 14.2 | 0.10 -> 8.32, 12.5 / 13.1 | 0.06 -> 8.36, 12.6 / 13.6
+  -> candidate for the next drive: model profile 0.94 + ff_preview 0.10 (best tracking, ~0.04 s faster than hand + 0.10).

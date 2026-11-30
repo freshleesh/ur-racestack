@@ -65,10 +65,10 @@ class Car:
         self.yaw += r * dt
 
 
-def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002):
+def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None):
     cfg = cfg or ctrl_cfg(); car_p = dict(CAR, **(car or {}))
     rng = np.random.default_rng(seed)
-    line = Raceline(RACELINE)
+    line = Raceline(raceline or RACELINE)
     C = FFController(line, L=cfg['wheelbase'], tau=cfg['tau'], zeta=cfg['zeta'], l_min=cfg['l_min'], g=cfg['g0'],
                      steer_max_left=cfg['steer_max_left'], steer_max_right=cfg['steer_max_right'],
                      steer_rate=cfg['steer_rate'], speed_scale=cfg['speed_scale'], v_max=cfg['v_max'],
