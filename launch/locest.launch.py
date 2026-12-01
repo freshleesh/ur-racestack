@@ -47,8 +47,11 @@ def generate_launch_description():
         # GL-5 beams closer than this are dropped: since 2026-11-27 something on the car blocks ~+-75..90 deg at 0.12-0.14 m
         DeclareLaunchArgument('min_range', default_value='0.3'),
         # beams farther than this are dropped (2026-11-30: curve map replays 1350 / 1657 at 5 m vs 12 m: lateral within
-        # 1.2 cm, longitudinal up to 9-12 cm ahead on the left straight, back in sync at the U-turn; 12 m = old behaviour)
-        DeclareLaunchArgument('max_range', default_value='5.0'),
+        # 1.2 cm, longitudinal up to 9-12 cm ahead on the left straight, back in sync at the U-turn).
+        # 2026-12-01 back to 12 m: with the track changed (rec_1201_1106) the near walls at the start of the left straight
+        # no longer match the map; at 5 m the far, unchanged walls are cut off and the pose turned up to 3.3 deg / 10 cm
+        # wrong (far points on a wall: 5 m pose 0.03-0.10, 12 m pose 0.6-0.9).
+        DeclareLaunchArgument('max_range', default_value='12.0'),
         # a scan is rejected when fewer than this fraction of its points lie within 10 cm of a wall. 0 = never reject:
         # every scan corrects with the points that do match (2026-12-01, track changed on purpose, bags 1731/1734/1738:
         # at 0.35 the scans were dropped while the pose was still right -> dead reckoning -> lost (1731, 1738); at 0 the
