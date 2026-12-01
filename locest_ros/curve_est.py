@@ -21,7 +21,10 @@ class CurveParams(Params):
     range_weight: float = 1.0
     # factor graph (fg.py), 2026-12-01: true = every scan goes through the sliding-window graph instead of the single-scan
     # update. Offline on the changed track it cut the U-turn-exit heading twists 3.2 s -> 0.5 s, normal track unchanged.
-    fg: bool = False
+    # Default on since the first drive with it (rec_1201_1444, up to 5.8 m/s): 4 U-turn exits off by > 1.5 deg vs the
+    # gyro for 0.25 / 0.04 / 0 / 0.14 s (the old update on the same bag: 1.1-1.3 s each, up to 3.5 deg), jitter the same,
+    # update 14-17 ms on the car. false = the old single-scan update.
+    fg: bool = True
     fg_T: float = 0.5            # [s] window
     fg_neff: float = 1500.0      # effective points of the one map factor of the window
     fg_iters: int = 2            # GN iterations per scan (warm start)
