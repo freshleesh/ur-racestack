@@ -19,13 +19,55 @@ class CurveParams(Params):
     # metre and otherwise outvotes the far ones (2026-12-01, changed track, U-turn exit: the close island tip had moved and
     # turned the heading 3-4 deg; far-wall fit there 0.17 -> 0.69, normal bags unchanged). 0 = old behaviour.
     range_weight: float = 1.0
+    # factor graph (fg.py), 2026-12-01: true = every scan goes through the sliding-window graph instead of the single-scan
+    # update. Offline on the changed track it cut the U-turn-exit heading twists 3.2 s -> 0.5 s, normal track unchanged.
+    fg: bool = False
+    fg_T: float = 0.5            # [s] window
+    fg_neff: float = 1500.0      # effective points of the one map factor of the window
+    fg_iters: int = 2            # GN iterations per scan (warm start)
+    fg_npts: int = 80            # points kept per scan
+    fg_vox: float = 0.05         # [m] map-factor thinning: one point per cell
+    fg_lo_xy: float = 0.008      # [m] lidar-odometry factor sigma per scan step
+    fg_lo_yaw: float = 0.15      # [deg]
+    fg_sw0: float = 0.012        # [rad/s / sqrt(s)] gyro noise in the graph (measured: ~0.7 deg in 1 s on the normal track)
+    fg_swk: float = 0.005        # + k * |w| (gyro scale ~0.8 %)
 
 
 class CurveEstimator(Estimator):
+    fgraph = None
+
+    def update_fg(self, scan):
+        from locest_ros.fg import FG
+        p = self.p
+        t0, dti, amin, ainc, rng = scan
+        t_ref, px, py = self.scan_points(t0 + p.scan_dt, dti, amin, ainc, rng)
+        if len(px) < 30:
+            return False
+        if self.fgraph is None or (self.fgraph.kf and t_ref - self.fgraph.kf[-1]['t'] > 0.5):
+            self.fgraph = FG(self)                                  # (re)start after a switch or a gap
+        Xf = self.pose_at(t_ref)
+        X, P = self.fgraph.scan(t_ref, px, py, Xf, self.P)
+        T_corr = se2(*X) @ np.linalg.inv(se2(*Xf))
+        def apply(Xs):
+            T = T_corr @ se2(*Xs)
+            return np.array([T[0, 2], T[1, 2], math.atan2(T[1, 0], T[0, 0])])
+        self.X = apply(self.X); self.P = P
+        self.hist = [(h[0], *apply(np.array(h[1:4]))) if h[0] >= t_ref - 0.05 else h for h in self.hist]
+        # inlier of this scan at the new pose (status / log only)
+        c, s = math.cos(X[2]), math.sin(X[2]); sel = slice(None, None, 4)
+        d = self.f.query(X[0] + c * px[sel] - s * py[sel], X[1] + s * px[sel] + c * py[sel])[0]
+        dXf = X - Xf
+        self.stats['scans'] += 1
+        self.log.append((t_ref, float(np.mean(np.abs(d) < 0.10)), float(np.hypot(dXf[0], dXf[1])), float(wrap(dXf[2])), *np.sqrt(np.diag(self.P)), 1.0))
+        return True
+
     def update(self, scan):
         if not self.p.use_scan or not self.hist:
             return False
         p = self.p
+        if p.fg:
+            return self.update_fg(scan)
+        self.fgraph = None
         t0, dti, amin, ainc, rng = scan
         t_ref, px, py = self.scan_points(t0 + p.scan_dt, dti, amin, ainc, rng)
         if len(px) < 30:

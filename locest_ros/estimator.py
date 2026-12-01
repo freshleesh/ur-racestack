@@ -68,6 +68,7 @@ class Estimator:
         self.hist = []            # (t, x, y, yaw) after each prediction
         self.stats = {'scans': 0, 'rejected': 0}
         self.log = []             # per scan: t_ref, inlier, |correction|, sqrt(P diag) before
+        self.raw = []             # (t, w raw, v) of every prediction: the factor graph integrates its own odometry
 
     # ------------------------------------------------------------------ prediction
     def predict(self, t, w, v):
@@ -80,6 +81,9 @@ class Estimator:
             return
         dt = min(dt, 0.1)
         p = self.p
+        self.raw.append((t, w, v))
+        if len(self.raw) > 3000:
+            self.raw = self.raw[-2000:]
         w = w - self.b
         x, y, a = self.X
         am = a + 0.5 * w * dt
