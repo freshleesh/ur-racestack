@@ -15,6 +15,10 @@ class CurveParams(Params):
     gate_shrink: float = 0.6     # gate_i = max(gate_end, gate0 * shrink^i)
     cos_min: float = -0.10       # normal check: keep beams with n . (to sensor) > cos_min (half plane + ~6 deg margin)
     cos_full: float = 0.30       # incidence weight ramps 0 -> 1 between cos_min and cos_full (grazing beams down-weighted)
+    # point weight *= (range / 2 m) ^ range_weight. 1 = equal weight per metre of wall: a near wall gets many beams per
+    # metre and otherwise outvotes the far ones (2026-12-01, changed track, U-turn exit: the close island tip had moved and
+    # turned the heading 3-4 deg; far-wall fit there 0.17 -> 0.69, normal bags unchanged). 0 = old behaviour.
+    range_weight: float = 1.0
 
 
 class CurveEstimator(Estimator):
@@ -38,6 +42,8 @@ class CurveEstimator(Estimator):
             cs = (nx * ux + ny * uy) / un
             use = (np.abs(d) < gate) & (cs > p.cos_min)
             w = use / (1.0 + (d / p.cauchy) ** 2) * np.clip((cs - p.cos_min) / (p.cos_full - p.cos_min), 0, 1)
+            if p.range_weight:
+                w = w * (np.hypot(px - self.lx, py - self.ly) / 2.0) ** p.range_weight
             J = np.c_[nx, ny, nx * (-s * px - c * py) + ny * (c * px - s * py)]
             Hs = (J * (w * k)[:, None]).T @ J
             gs = (J * (w * k)[:, None]).T @ d
