@@ -23,7 +23,8 @@ def _nodes(context):
                                'init_from': LaunchConfiguration('init_from'),
                                'child_frame': LaunchConfiguration('child_frame'),
                                'est.min_range': float(LaunchConfiguration('min_range').perform(context)),
-                               'est.max_range': float(LaunchConfiguration('max_range').perform(context))}])]
+                               'est.max_range': float(LaunchConfiguration('max_range').perform(context)),
+                               'est.min_inlier': float(LaunchConfiguration('min_inlier').perform(context))}])]
     # 2D grid for RViz (maps/<map>/grid/<map>.yaml)
     grid = os.path.join(root, name, 'grid', name + '.yaml')
     if LaunchConfiguration('grid').perform(context).lower() in ('1', 'true') and os.path.isfile(grid):
@@ -48,6 +49,11 @@ def generate_launch_description():
         # beams farther than this are dropped (2026-11-30: curve map replays 1350 / 1657 at 5 m vs 12 m: lateral within
         # 1.2 cm, longitudinal up to 9-12 cm ahead on the left straight, back in sync at the U-turn; 12 m = old behaviour)
         DeclareLaunchArgument('max_range', default_value='5.0'),
+        # a scan is rejected when fewer than this fraction of its points lie within 10 cm of a wall. 0 = never reject:
+        # every scan corrects with the points that do match (2026-12-01, track changed on purpose, bags 1731/1734/1738:
+        # at 0.35 the scans were dropped while the pose was still right -> dead reckoning -> lost (1731, 1738); at 0 the
+        # pose held until the crashes, same as the offline recovery search). 0.35 = old behaviour.
+        DeclareLaunchArgument('min_inlier', default_value='0.0'),
         # base_link = locest is THE localization (map -> base_link, connects the sensor TF tree).
         # locest_base_link = runs next to another localization for comparison.
         DeclareLaunchArgument('child_frame', default_value='locest_base_link'),
