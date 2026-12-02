@@ -40,7 +40,10 @@ class CurveParams(Params):
     two_map_yaw: float = 0.2     # [deg]
     two_map_tau: float = 0.0     # [s] that map error stays the same for this long (correlated between updates)
     two_lo_yaw_prior: float = 1.0  # lidar odometry: weight of the gyro yaw prior (translation prior 0.1)
-    two_lo_ps: float = 1.0       # lidar odometry: weight of the wheel translation prior
+    # lidar odometry: weight of the wheel translation prior. 0.1 since 2026-12-02: at 1 the full-throttle launch in
+    # rec_1202_1826 (40 A, 0 -> 4 m/s in 1 s, wheel spin) pulled the LO 40-50 cm ahead and smeared the local map;
+    # at 0.1 it stays on the walls. Normal driving at 0.1: fit 0.73/0.83 (1: 0.76/0.83), max step 10 cm (1: 7 cm).
+    two_lo_ps: float = 0.1
     two_lo_soft: bool = True     # lidar odometry: thickness weighting instead of the 1 cm flatness cut (lo.py soft)
     two_scale: bool = False      # estimate the lidar-odometry scale with map <- odom (LO path length reads ~1 % long)
     two_scale_p0: float = 0.02   # initial std of the scale
