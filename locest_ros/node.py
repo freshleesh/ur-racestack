@@ -13,6 +13,8 @@ Estimate (2026-12-02): two-stage (twostage.py) - lidar odometry on its own 3 s l
   map (the scans of the last est.two_sub_T seconds, one point per 5 cm).
 With est.two_odo 1 (default since 2026-12-02) the wheel is not used for the pose: the LO predicts with its own speed and
   /locest/odometry twist.linear.x is the LO speed (the wheel is only used to see that the car stands still for the gyro bias).
+/locest/path_current, /locest/path_previous (nav_msgs/Path, frame map, 2 Hz; previous latched): the lap being driven and
+  the last full lap (laps.py: a lap ends back at the point where the car started driving).
 Wheel speed corrected with the VESC motor current (/vesc/sensors/core, est.wheel_cur) when vesc_msgs is available.
 Output:  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
   twist = wheel speed + yaw rate), TF map -> locest_base_link.  Point ff_controller at it with pose_topic:=/locest/odometry.
@@ -26,9 +28,9 @@ from collections import deque
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import Point, PoseWithCovarianceStamped, TransformStamped
+from geometry_msgs.msg import Point, PoseStamped, PoseWithCovarianceStamped, TransformStamped
 from visualization_msgs.msg import Marker, MarkerArray
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import Odometry, Path
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -38,6 +40,7 @@ from sensor_msgs.msg import Imu, LaserScan, PointCloud2, PointField
 from tf2_ros import Buffer, TransformBroadcaster, TransformListener
 
 from locest_ros.curve_est import CurveEstimator, CurveParams
+from locest_ros.laps import Laps
 try:
     from vesc_msgs.msg import VescStateStamped
 except ImportError:                      # laptop without the VESC driver package: no current correction
@@ -102,6 +105,11 @@ class LocestNode(Node):
         # the scan as locest sees it (beams outside est.min_range..est.max_range -> inf), same frame as /scan: for RViz
         out = P('scan_out_topic', '/locest/scan')
         self.scan_pub = self.create_publisher(LaserScan, out, qos_profile_sensor_data) if out else None
+        # lap paths: the lap being driven and the last full lap, for RViz
+        self.laps = Laps(); self.t_path = 0.0
+        self.path_cur_pub = self.create_publisher(Path, P('path_current_topic', '/locest/path_current'), 1)
+        self.path_prev_pub = self.create_publisher(Path, P('path_previous_topic', '/locest/path_previous'), QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
         # the local map (submap) on the map, for RViz
         self.sub_hz = float(P('submap_hz', 5.0)); self.t_sub = 0.0
         self.sub_pub = self.create_publisher(PointCloud2, P('submap_topic', '/locest/submap'), qos_profile_sensor_data) if self.sub_hz > 0 else None
@@ -190,6 +198,7 @@ class LocestNode(Node):
         self.est = self.Est(self.F, self.laser, (x, y, yaw), params=self.prm)
         self.est.b = self.bias
         self.scans.clear()
+        self.laps.reset()
         self.get_logger().info(f'started from {why}: [{x:.2f} {y:.2f} {math.degrees(yaw):.1f} deg], gyro bias {math.degrees(self.bias):+.3f} deg/s')
 
     # ------------------------------------------------------------------ callbacks
@@ -287,12 +296,28 @@ class LocestNode(Node):
         o.pose.covariance = [float(c) for c in cov]
         o.twist.twist.linear.x = float(v); o.twist.twist.angular.z = float(w)
         self.pub.publish(o)
+        t = st.sec + st.nanosec * 1e-9
+        if self.laps.update(t, float(x), float(y), float(yaw), float(v)):
+            self.get_logger().info(f'lap {self.laps.n}: {self.laps.lap_time:.2f} s')
+            self.path_prev_pub.publish(self.path_msg(self.laps.prev, st))
+        if t - self.t_path >= 0.5:
+            self.t_path = t
+            self.path_cur_pub.publish(self.path_msg(self.laps.cur, st))
         if self.publish_tf:
             tf = TransformStamped()
             tf.header = o.header; tf.child_frame_id = self.out_frame
             tf.transform.translation.x = float(x); tf.transform.translation.y = float(y)
             tf.transform.rotation.z = qz; tf.transform.rotation.w = qw
             self.tfb.sendTransform(tf)
+
+    def path_msg(self, pts, st):
+        m = Path(); m.header.stamp = st; m.header.frame_id = self.map_frame
+        for x, y, yaw in pts:
+            p = PoseStamped(); p.header = m.header
+            p.pose.position.x = x; p.pose.position.y = y
+            p.pose.orientation.z = math.sin(yaw / 2); p.pose.orientation.w = math.cos(yaw / 2)
+            m.poses.append(p)
+        return m
 
     def status(self):
         if self.est is None:
