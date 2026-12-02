@@ -35,8 +35,11 @@ class CurveParams(Params):
     two_sub_T: float = 1.0       # [s] submap length (1 s since 2026-12-02: at 3 s the local map spans 15 m at 5 m/s and
                                  # smeared; rec_1202_1844 fit 0.55 at 3 s vs 0.68 at 1 s, 0.78 vs 0.62 above 3.5 m/s) (with two_from_lo: the LO local map length; live from the RViz System panel)
     two_vox: float = 0.05        # [m]
-    two_q_xy: float = 1.0        # [m/sqrt(s)] how fast map <- odom may move (large = every match is taken almost as is)
-    two_q_yaw: float = 20.0      # [deg/sqrt(s)]
+    # how fast map <- odom may move. 2026-12-02 (1 s submap, LO without wheel): 0.02 m/sqrt(s), 0.5 deg/sqrt(s) cut the
+    # largest output step over 6 bags 21 -> 8.5 cm (p99.9 10.3 -> 4.5 cm) at the same fit (1350/1657 0.879/0.882 vs
+    # 0.886/0.888, today's bags slightly better) and lap-to-lap consistency; before it was 1 m / 20 deg (match taken as is)
+    two_q_xy: float = 0.02       # [m/sqrt(s)]
+    two_q_yaw: float = 0.5       # [deg/sqrt(s)]
     two_map_xy: float = 0.01     # [m] map error seen by a submap match
     two_map_yaw: float = 0.2     # [deg]
     two_map_tau: float = 0.0     # [s] that map error stays the same for this long (correlated between updates)
