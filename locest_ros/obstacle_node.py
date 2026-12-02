@@ -4,6 +4,8 @@ In : /scan, /locest/odometry (each beam placed with the pose at its own time), T
 Out: /obstacles/markers  (visualization_msgs/MarkerArray: cylinder + id/speed text per confirmed obstacle)
      /obstacles/poses    (geometry_msgs/PoseArray: confirmed obstacle centres, frame map)
      /obstacles/points   (sensor_msgs/PointCloud2: this scan's candidate points inside the race area)
+     /obstacles/tracks   (std_msgs/Float32MultiArray, for planners: one row per confirmed obstacle,
+                          [id, x, y, vx, vy, radius, hits, missed], frame map, layout.dim = [rows, 8])
 Live parameters (ros2 param set /obstacles ... or the RViz System panel sliders): margin [m], confirm [scans],
 min_pts, gap [m], gate [m], miss_max [scans], max_range [m].
 """
@@ -22,6 +24,7 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.time import Time
 from sensor_msgs.msg import LaserScan, PointCloud2, PointField
 from tf2_ros import Buffer, TransformListener
+from std_msgs.msg import Float32MultiArray, MultiArrayDimension
 from visualization_msgs.msg import Marker, MarkerArray
 
 from locest_ros.curvefield import CurveField
@@ -47,6 +50,7 @@ class ObstacleNode(Node):
         self.pub_m = self.create_publisher(MarkerArray, '/obstacles/markers', 5)
         self.pub_p = self.create_publisher(PoseArray, '/obstacles/poses', 5)
         self.pub_c = self.create_publisher(PointCloud2, '/obstacles/points', qos_profile_sensor_data)
+        self.pub_t = self.create_publisher(Float32MultiArray, '/obstacles/tracks', 5)
         self.create_subscription(Odometry, P('odom_topic', '/locest/odometry'), self.odom_cb, qos_profile_sensor_data)
         self.create_subscription(LaserScan, P('scan_topic', '/scan'), self.scan_cb, qos_profile_sensor_data)
         self.n_prev = 0
@@ -115,6 +119,11 @@ class ObstacleNode(Node):
             tx.scale.z = 0.15; tx.color.r = tx.color.g = tx.color.b = tx.color.a = 1.0
             tx.text = '%d  %.1f m/s' % (tr['id'], math.hypot(tr['vx'], tr['vy'])); ma.markers.append(tx)
         self.pub_p.publish(pa); self.pub_m.publish(ma)
+        ta = Float32MultiArray()
+        ta.layout.dim = [MultiArrayDimension(label='obstacle', size=len(tracks), stride=8 * len(tracks)),
+                         MultiArrayDimension(label='id x y vx vy radius hits missed', size=8, stride=8)]
+        ta.data = [float(v) for tr in tracks for v in (tr['id'], tr['x'], tr['y'], tr['vx'], tr['vy'], tr['r'], tr['hits'], tr['miss'])]
+        self.pub_t.publish(ta)
 
 
 def main():
