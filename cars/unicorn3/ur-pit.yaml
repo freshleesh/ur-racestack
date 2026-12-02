@@ -1,7 +1,7 @@
 # unicorn3 on ur-pit v2 (ur-pit docs/DESIGN_V2.md): the car profile of unicorn3_car.yaml with the
 # ur-pit bridge and adapter instead of the v1 Pitwall bridge. Start with cars/unicorn3/ur_pit.sh.
-# ${ur_pit_bin}: folder of the ur-pit nodes built with racestack's messages; ${config}, ${token}: set
-# by ur_pit.sh. Bench buttons need the car stopped (require_stopped) and the token.
+# ${ur_pit_bin}: folder of the ur-pit nodes built with racestack's messages; ${config}, ${token} (random, unused: logins use the password): set
+# by ur_pit.sh. Bench buttons need the car stopped (require_stopped) and a login.
 # unicorn3, everything in the car image unicorn-car:jazzy (no conda): the car's drivers (VESC, MicroStrain,
 # Livox Mid-360 + its 2D slice as /scan) and racestack (Rust). ROS on loopback only (cyclonedds-local.xml).
 # Start (from racestack; the folder is mounted at /work/unicorn-rs/cars/unicorn3):
