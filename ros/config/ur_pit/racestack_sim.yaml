@@ -1,0 +1,187 @@
+# ur-pit v2 manifest for racestack on its built-in simulator (ur-pit docs/DESIGN_V2.md):
+# the racestack modules of control_board/racestack_sim.yaml, plus ur_pit_adapter (racestack
+# messages -> standard ROS 2) and ur_pit_bridge (telemetry for the web viewer on :7401).
+# ${ur_pit_bin} = folder of the built ur-pit nodes (ur-pit ros/build.sh with UR_PIT_EXTRA_MSGS="ur_msgs;vesc_msgs;frenet_conversion_msgs"
+# so the board measures racestack topics too); ${config} = this file in the container; ${token} = the board token.
+# Control Board manifest: racestack on the built-in simulator, localizing with its own SLAM.
+# Rules: pitwall/docs/CONTROL_BOARD.md. Every arrow on the board comes from provides/requires.
+board: racestack · built-in sim · SLAM localization
+mode: sim
+motion_topic: /vesc/ackermann_cmd
+
+vars:
+  map: f
+  fixes: none
+  mux: drive_gate
+  ot_planner: lane_change
+
+layers:
+  - {id: sources,    name: Sources}
+  - {id: state,      name: State estimation}
+  - {id: perception, name: Detection & prediction}
+  - {id: planning,   name: Planning}
+  - {id: control,    name: Control}
+  - {id: tools,      name: Tools, aside: true}
+
+modules:
+  - id: sim
+    name: Simulator
+    layer: sources
+    description: Built-in 2D simulator (gym_bridge). Publishes the raw scan, wheel odometry and the true pose; drives the car from /vesc/ackermann_cmd.
+    nodes: [bridge, base_link_to_laser]
+    launch: [ros2, launch, unicorn_nodes, board_sim.launch.xml, "map:=${map}", "fixes:=${fixes}", "localization:=slam"]
+    autostart: true
+    provides:
+      - {topic: /scan_raw,        type: sensor_msgs/msg/LaserScan, hz: 40}
+      - {topic: /vesc/odom,       type: nav_msgs/msg/Odometry, hz: 80}
+      - {topic: /sim/truth/odom,  type: nav_msgs/msg/Odometry, hz: 80}
+      - {topic: /map,             type: nav_msgs/msg/OccupancyGrid, latched: true}
+
+  - id: traffic
+    name: Virtual traffic
+    layer: sources
+    description: Opponent car and static obstacles inside the simulator.
+    nodes: [opponent_vehicle, opponent_controller, static_obstacle_manager]
+    launch: [ros2, launch, unicorn_nodes, board_traffic.launch.xml, "map:=${map}", "fixes:=${fixes}"]
+    requires: [/car_state/odom]
+    provides:
+      - {topic: /opp_racecar/odom, type: nav_msgs/msg/Odometry}
+
+  - id: scan
+    name: Scan pipeline
+    layer: sources
+    description: scan_overlay draws the virtual opponent into the raw scan and publishes /scan.
+    nodes: [scan_overlay]
+    launch: [ros2, launch, unicorn_nodes, board_scan.launch.xml, "map:=${map}", "fixes:=${fixes}"]
+    autostart: true
+    requires: [/scan_raw]
+    provides:
+      - {topic: /scan, type: sensor_msgs/msg/LaserScan, hz: 40}
+
+  - id: localization
+    name: SLAM localization
+    layer: state
+    description: slam_node (lidar2d-slam, Cartographer 2D port) localizes on the map from /scan and wheel odometry. It owns /car_state/odom and map -> base_link.
+    nodes: [slam_node]
+    launch: [ros2, launch, unicorn_nodes, board_localization.launch.xml, "map:=${map}", "fixes:=${fixes}"]
+    autostart: true
+    grace_s: 12
+    requires: [/scan, /vesc/odom]
+    provides:
+      - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 30}
+
+  - id: track
+    name: Track & Frenet
+    layer: state
+    description: Raceline, speed and overtaking sectors, Frenet conversion, lap analyser.
+    nodes: [global_republisher, speed_sector_tuner, ot_sector_tuner, frenet_conversion_server_node, frenet_odom_republisher, lap_analyser]
+    launch: [ros2, launch, unicorn_nodes, board_track.launch.xml, "map:=${map}", "fixes:=${fixes}"]
+    autostart: true
+    requires: [/car_state/odom]
+    provides:
+      - {topic: /global_waypoints,      type: ur_msgs/msg/WpntArray, hz: 0.5}
+      - {topic: /car_state/odom_frenet, type: nav_msgs/msg/Odometry, hz: 30}
+
+  - id: perception
+    name: Perception
+    layer: perception
+    description: Obstacle detection and tracking from /scan (detect, tracking, tracking_merger).
+    nodes: [detect, tracking, tracking_merger]
+    launch: [ros2, launch, unicorn_nodes, board_perception.launch.xml, "map:=${map}", "fixes:=${fixes}"]
+    autostart: true
+    requires: [/scan, /car_state/odom_frenet, /global_waypoints]
+    provides:
+      - {topic: /detect/raw_obstacles, type: ur_msgs/msg/ObstacleArray, hz: 30}
+      - {topic: /tracking/obstacles,   type: ur_msgs/msg/ObstacleArray, hz: 20}
+
+  - id: prediction
+    name: Opponent prediction
+    layer: perception
+    description: Opponent trajectory from half a lap of observation, Gaussian-process fit, propagation.
+    nodes: [OpponentHalflap, GP_trajectory, opponent_propagation_predictor]
+    launch: [ros2, launch, unicorn_nodes, board_prediction.launch.xml, "map:=${map}", "fixes:=${fixes}"]
+    requires: [/tracking/obstacles]
+    provides:
+      - {topic: /opponent_trajectory, type: ur_msgs/msg/OpponentTrajectory}
+
+  - id: planning
+    name: Planning
+    layer: planning
+    description: State machine and local planners (recovery, start, static and dynamic avoidance, waypoint updater).
+    nodes: [state_machine, recovery_spliner_node, start_planner, static_avoidance_planner, planner_change, waypoint_updater]
+    launch: [ros2, launch, unicorn_nodes, board_planning.launch.xml, "map:=${map}", "fixes:=${fixes}", "ot_planner:=${ot_planner}"]
+    autostart: true
+    requires: [/car_state/odom, /car_state/odom_frenet, /global_waypoints, /tracking/obstacles]
+    provides:
+      - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 30}
+      - {topic: /state_machine,     type: std_msgs/msg/String}
+
+  - id: control
+    name: Controller
+    layer: control
+    description: controller_manager (L1 / pure pursuit) turns the behavior strategy into a drive command.
+    nodes: [controller_manager]
+    launch: [ros2, launch, unicorn_nodes, board_control.launch.xml, "map:=${map}", "fixes:=${fixes}"]
+    autostart: true
+    requires: [/behavior_strategy, /car_state/odom]
+    provides:
+      - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 40}
+
+  - id: gate
+    name: Drive gate
+    layer: control
+    description: Fail-closed gate between every command source and the car. Missing or stale input stops the car.
+    nodes: [simple_mux]
+    launch: [ros2, launch, unicorn_nodes, board_gate.launch.xml, "map:=${map}", "fixes:=${fixes}", "mux:=${mux}"]
+    autostart: true
+    requires: [/vesc/high_level/ackermann_cmd]
+    provides:
+      - {topic: /vesc/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 40}
+      - {topic: /drive_gate/state,   type: std_msgs/msg/String}
+
+  - id: adapter
+    name: ur-pit adapter
+    layer: tools
+    description: racestack ur_msgs -> standard ROS 2 topics under /ur_pit/ (raceline, state, paths, obstacles, laps, events, metrics)
+    launch: [/work/unicorn-rs/ros/target/release/ur_pit_adapter]
+    autostart: true
+    provides:
+      - {topic: /ur_pit/raceline, type: nav_msgs/msg/Path, latched: true}
+      - {topic: /ur_pit/state, type: std_msgs/msg/String}
+  - id: urpit_bridge
+    name: ur-pit bridge
+    layer: tools
+    description: telemetry for the web viewer (TCP + WebSocket)
+    launch: ["${ur_pit_bin}/ur_pit_bridge", --ros-args, -p, "config:=${config}", -p, "token:=${token}", -p, "state_dir:=/tmp/ur-control-board"]
+    autostart: true
+actions:
+  - id: engage
+    name: Engage autodrive
+    description: Presses the autodrive button (Joy button 5) for 2 s. In the simulator the gate latches it.
+    publish:
+      topic: /joy
+      type: sensor_msgs/msg/Joy
+      msg: {header: {stamp: {sec: 0, nanosec: 0}, frame_id: ""}, axes: [0, 0, 0, 0, 0, 0, 0, 0], buttons: [0, 0, 0, 0, 0, 1, 0, 0]}
+      times: 20
+      hz: 10
+events_topic: /ur_pit/events
+recordings_dir: /tmp/ur-pit-runs
+watch_mode: manifest
+bridge:
+  ws_port: 7401
+  max_viewers: 2
+  viewer_token_required: true
+  topics:
+    ego_odom: /car_state/odom
+    opp_odom: /opp_racecar/odom
+    cmd_high: /vesc/high_level/ackermann_cmd
+    cmd_applied: /vesc/ackermann_cmd
+    map: /map
+    raceline: /ur_pit/raceline
+    scan: /scan
+    state_text: /ur_pit/state
+    metrics_json: /ur_pit/metrics
+    events_text: /ur_pit/events
+    overlay_paths: [/ur_pit/local_path, /ur_pit/avoid_path, /ur_pit/static_avoid_path, /ur_pit/recovery_path, /ur_pit/ego_pred]
+    overlay_markers: [/ur_pit/obstacles]
+    tf_frames: [map, base_link, laser]
