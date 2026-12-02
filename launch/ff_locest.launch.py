@@ -2,7 +2,7 @@
 
     ros2 launch unicorn_control ff_locest.launch.py map:=map_1123_1442 [speed_scale:=0.3] [v_max:=2.0]
 
-Needs low_level + locest (manager profile locest_curve).
+Needs low_level + locest (manager profile locest_curve / locest_simple).
 """
 import os
 
