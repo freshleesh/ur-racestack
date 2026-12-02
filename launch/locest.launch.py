@@ -56,7 +56,7 @@ def generate_launch_description():
         DeclareLaunchArgument('source', default_value='curve'),   # only 'curve' (kept for old command lines)
         DeclareLaunchArgument('init_from', default_value=''),
         DeclareLaunchArgument('estimator', default_value='two'),
-        DeclareLaunchArgument('submap', default_value='1.0'),   # [s] est.two_sub_T at start (live: RViz System panel slider)   # two | simple | fg (see the top of this file)
+        DeclareLaunchArgument('submap', default_value='5.0'),   # [s] est.two_sub_T at start (live: RViz System panel slider)
         DeclareLaunchArgument('grid', default_value='true'),
         # GL-5 beams closer than this are dropped: since 2026-11-27 something on the car blocks ~+-75..90 deg at 0.12-0.14 m
         DeclareLaunchArgument('min_range', default_value='0.3'),

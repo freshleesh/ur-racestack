@@ -32,7 +32,9 @@ class CurveParams(Params):
     # (rec_1201_1454 -0.9..+2.2 deg per lap vs fg -2.4..+3.1); lap-to-lap at the same place 1.4 cm (map-free check).
     two: bool = True             # 2026-12-02 default: two-stage, the LO local map (3 s) matched to the map every scan
     two_every: int = 1           # map alignment every n scans (1 = every scan, 40 Hz)
-    two_sub_T: float = 1.0       # [s] submap length (1 s since 2026-12-02: at 3 s the local map spans 15 m at 5 m/s and
+    # [s] submap length. 5 s since the evening of 2026-12-02: with the wheel-free LO and the slow map alignment the car
+    # drove its steadiest laps at ~5.5 s (8.5-8.6 s laps); earlier (wheel LO, fast alignment) 1 s was needed because
+    two_sub_T: float = 5.0       # (history:) at 3 s the local map spans 15 m at 5 m/s and
                                  # smeared; rec_1202_1844 fit 0.55 at 3 s vs 0.68 at 1 s, 0.78 vs 0.62 above 3.5 m/s) (with two_from_lo: the LO local map length; live from the RViz System panel)
     two_vox: float = 0.05        # [m]
     # how fast map <- odom may move. 2026-12-02 (1 s submap, LO without wheel): 0.02 m/sqrt(s), 0.5 deg/sqrt(s) cut the
