@@ -1,0 +1,161 @@
+# unicorn3 on ur-pit v2 (ur-pit docs/DESIGN_V2.md): the car profile of unicorn3_car.yaml with the
+# ur-pit bridge and adapter instead of the v1 Pitwall bridge. Start with cars/unicorn3/ur_pit.sh.
+# ${ur_pit_bin}: folder of the ur-pit nodes built with racestack's messages; ${config}, ${token}: set
+# by ur_pit.sh. Bench buttons need the car stopped (require_stopped) and the token.
+# unicorn3, everything in the car image unicorn-car:jazzy (no conda): the car's drivers (VESC, MicroStrain,
+# Livox Mid-360 + its 2D slice as /scan) and racestack (Rust). ROS on loopback only (cyclonedds-local.xml).
+# Start (from racestack; the folder is mounted at /work/unicorn-rs/cars/unicorn3):
+#   UR_IMAGE=unicorn-car:jazzy ROS_DOMAIN_ID=1 \
+#   UR_DOCKER_EXTRA='-v /dev:/dev "--device-cgroup-rule=c 166:* rmw" -e CYCLONEDDS_URI=file:///work/unicorn-rs/cars/unicorn3/cyclonedds-local.xml' \
+#   ros/control_board.sh cars/unicorn3/unicorn3_car.yaml --bind 0.0.0.0:7600 --token <secret>
+board: unicorn3 · real car · ur-pit v2
+vars: {slam_mode: mapping, slam_map: none}
+events_topic: /ur_pit/events
+recordings_dir: /work/unicorn-rs/cars/unicorn3/runs
+maps_dir: /work/unicorn-rs/cars/unicorn3/maps
+watch_mode: manifest
+mode: real
+motion_topic: /vesc/ackermann_cmd
+layers:
+  - {id: tools, name: Tools, aside: true}
+  - {id: sources, name: Sources}
+  - {id: state, name: State estimation}
+  - {id: perception, name: Detection & prediction}
+  - {id: planning, name: Planning}
+  - {id: control, name: Control}
+modules:
+  - id: vesc
+    name: VESC
+    layer: sources
+    description: VESC driver (/dev/VESC, from the car udev rule), ackermann to VESC, wheel odometry. Needs the main battery.
+    nodes: [vesc_driver_node, ackermann_to_vesc_node, vesc_to_odom_node]
+    launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/vesc.launch.xml]
+    grace_s: 10
+    provides:
+      - {topic: /vesc/odom, type: nav_msgs/msg/Odometry, hz: 20}
+      - {topic: /vesc/sensors/core, type: vesc_msgs/msg/VescStateStamped, hz: 20}
+  - id: imu
+    name: IMU (MicroStrain)
+    layer: sources
+    description: Lord MicroStrain by /dev/serial/by-id (USB powered).
+    nodes: [microstrain_inertial_driver]
+    launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/imu.launch.xml]
+    grace_s: 12
+    provides:
+      - {topic: /imu/data, type: sensor_msgs/msg/Imu, hz: 100}
+  - id: mid360
+    name: Mid-360 + 2D slice
+    layer: sources
+    description: Livox Mid-360 (192.168.1.197 on the wired link) and pointcloud_to_laserscan -> /scan (+-5 cm slice, 270 deg, 1081 beams). Needs the sensor battery.
+    nodes: [livox_lidar_publisher, mid360_to_scan]
+    launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/mid360.launch.xml]
+    grace_s: 12
+    provides:
+      - {topic: /livox/lidar, type: sensor_msgs/msg/PointCloud2, hz: 10}
+      - {topic: /scan, type: sensor_msgs/msg/LaserScan, hz: 10}
+  - id: tf
+    name: Static TF
+    layer: sources
+    description: base_link to laser, livox_frame (not measured yet), VESC IMU, IMU.
+    nodes: [tf_laser, tf_livox, tf_vesc_imu_rot, tf_vesc_imu, tf_imu]
+    launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/tf.launch.xml]
+    provides:
+      - {topic: /tf_static, type: tf2_msgs/msg/TFMessage, latched: true}
+  - id: joy
+    name: Gamepad (Xbox)
+    layer: sources
+    description: joy_node on the Xbox wireless gamepad (xone dongle). Switch the pad on with its Xbox button; joy_node picks it up when it connects.
+    nodes: [joy_node]
+    launch: [ros2, run, joy, joy_node, --ros-args, -p, "autorepeat_rate:=20.0"]
+    grace_s: 5
+    provides:
+      - {topic: /joy, type: sensor_msgs/msg/Joy, hz: 20}   # autorepeat 20 Hz while the pad is connected
+  - id: slam
+    name: 2D SLAM
+    layer: state
+    description: "racestack slam_node on the Mid-360 slice. mapping (default) builds a map, watch it grow in Pitwall; save with /slam/write_map. --var slam_mode=localization --var slam_map=<.pbstream> to localize."
+    nodes: [slam_node]
+    launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/slam.launch.xml, "mode:=${slam_mode}", "map:=${slam_map}"]
+    grace_s: 10
+    requires: [/scan, /vesc/odom, /imu/data]
+    provides:
+      - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 10}
+      - {topic: /tracked_pose, type: geometry_msgs/msg/PoseStamped, hz: 10}
+      - {topic: /map, type: nav_msgs/msg/OccupancyGrid, hz: 0}
+  - id: gate
+    name: Drive gate (Rust)
+    layer: control
+    description: racestack drive_gate, real-car mode (fail-closed; autodrive only while the joystick button is held). Stop it before a bench button.
+    nodes: [simple_mux]
+    launch: [ros2, launch, unicorn_nodes, board_gate.launch.xml, "sim:=false", "vehicle:=CAR"]
+    requires: [/vesc/high_level/ackermann_cmd, /joy]   # real-car gate: no pad, no driving (deadman)
+    provides:
+      - {topic: /vesc/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 40}
+      - {topic: /drive_gate/state, type: std_msgs/msg/String}
+  - id: urpit_bridge
+    name: ur-pit bridge
+    layer: tools
+    description: Telemetry for the ur-pit web viewer (TCP + WebSocket :7401), car-side .urtel recorder.
+    launch: ["${ur_pit_bin}/ur_pit_bridge", --ros-args, -p, "config:=${config}", -p, "token:=${token}", -p, "state_dir:=/tmp/ur-control-board"]
+    autostart: true
+  - id: adapter
+    name: ur-pit adapter
+    layer: tools
+    description: racestack messages -> standard topics (raceline, state, paths, obstacles, laps), when the racing stack runs.
+    launch: ["${ur_pit_bin}/ur_pit_adapter"]
+
+actions:
+  - id: spin
+    require_stopped: true
+    name: Wheels 0.5 m/s · 2 s
+    description: Bench only (wheels off the ground). 0.5 m/s straight for 2 s, then 0 ten times.
+    publish:
+      topic: /vesc/ackermann_cmd
+      type: ackermann_msgs/msg/AckermannDriveStamped
+      msg: {header: {stamp: {sec: 0, nanosec: 0}, frame_id: base_link}, drive: {steering_angle: 0.0, steering_angle_velocity: 0.0, speed: 0.5, acceleration: 0.0, jerk: 0.0}}
+      times: 40
+      hz: 20
+      stop_msg: {header: {stamp: {sec: 0, nanosec: 0}, frame_id: base_link}, drive: {steering_angle: 0.0, steering_angle_velocity: 0.0, speed: 0.0, acceleration: 0.0, jerk: 0.0}}
+      stop_times: 10
+  - id: steer_left
+    require_stopped: true
+    name: Steer left 0.15 rad · 1 s
+    publish:
+      topic: /vesc/ackermann_cmd
+      type: ackermann_msgs/msg/AckermannDriveStamped
+      msg: {header: {stamp: {sec: 0, nanosec: 0}, frame_id: base_link}, drive: {steering_angle: 0.15, steering_angle_velocity: 0.0, speed: 0.0, acceleration: 0.0, jerk: 0.0}}
+      times: 20
+      hz: 20
+      stop_msg: {header: {stamp: {sec: 0, nanosec: 0}, frame_id: base_link}, drive: {steering_angle: 0.0, steering_angle_velocity: 0.0, speed: 0.0, acceleration: 0.0, jerk: 0.0}}
+      stop_times: 10
+  - id: steer_right
+    require_stopped: true
+    name: Steer right 0.15 rad · 1 s
+    publish:
+      topic: /vesc/ackermann_cmd
+      type: ackermann_msgs/msg/AckermannDriveStamped
+      msg: {header: {stamp: {sec: 0, nanosec: 0}, frame_id: base_link}, drive: {steering_angle: -0.15, steering_angle_velocity: 0.0, speed: 0.0, acceleration: 0.0, jerk: 0.0}}
+      times: 20
+      hz: 20
+      stop_msg: {header: {stamp: {sec: 0, nanosec: 0}, frame_id: base_link}, drive: {steering_angle: 0.0, steering_angle_velocity: 0.0, speed: 0.0, acceleration: 0.0, jerk: 0.0}}
+      stop_times: 10
+bridge:
+  ws_port: 7401
+  max_viewers: 2
+  viewer_token_required: true
+  initial_pose_max_speed: 0.3
+  topics:
+    ego_odom: /car_state/odom
+    cmd_high: /vesc/high_level/ackermann_cmd
+    cmd_applied: /vesc/ackermann_cmd
+    map: /map
+    raceline: /ur_pit/raceline
+    scan: /scan
+    pointcloud3d: /livox/lidar
+    state_text: /ur_pit/state
+    metrics_json: /ur_pit/metrics
+    events_text: /ur_pit/events
+    overlay_paths: [/ur_pit/local_path, /ur_pit/avoid_path, /ur_pit/recovery_path]
+    overlay_markers: [/ur_pit/obstacles]
+    tf_frames: [map, base_link, livox_frame, imu_link]
+
