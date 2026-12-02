@@ -2,6 +2,11 @@
     ros2 launch locest_ros locest.launch.py map:=map_1127_1959
   Two-stage estimate (2026-12-02): lidar odometry on a 3 s local map, matched to the curves at every scan.
   /locest/curves MarkerArray for RViz. (The cell map, source:=cells, was removed 2026-12-02.)
+  estimator:=two     (default) two-stage: lidar odometry local map matched to the curves
+  estimator:=simple  the plain filter: every scan matched to the curves, IMU yaw rate + wheel speed prediction
+                     (no lidar odometry, no factor graph, no motor-current wheel correction) - the version that ran
+                     well on the unchanged track
+  estimator:=fg      sliding-window factor graph (fg.py)
 Publishes /locest/odometry + TF map -> <child_frame> (base_link from the manager profiles, locest_base_link by default). Needs low_level.
 Also serves the map's 2D grid (maps/<map>/grid/<map>.yaml) on /locest/grid for RViz (grid:=false to skip):
 a small OccupancyGrid, sent once (transient local).
@@ -18,8 +23,14 @@ from launch_ros.actions import Node
 def _nodes(context):
     name = LaunchConfiguration('map').perform(context)
     root = os.path.expanduser(LaunchConfiguration('maps_root').perform(context))
+    est = LaunchConfiguration('estimator').perform(context)
+    mode = {'two': {'est.two': True, 'est.fg': False},
+            'simple': {'est.two': False, 'est.fg': False, 'est.wheel_cur': False},
+            'fg': {'est.two': False, 'est.fg': True}}
+    if est not in mode:
+        raise RuntimeError(f"estimator:={est} (two | simple | fg)")
     nodes = [Node(package='locest_ros', executable='locest_node', name='locest', output='screen',
-                  parameters=[{'map': name, 'maps_root': root, 'source': LaunchConfiguration('source'),
+                  parameters=[{**mode[est], 'map': name, 'maps_root': root, 'source': LaunchConfiguration('source'),
                                'init_from': LaunchConfiguration('init_from'),
                                'child_frame': LaunchConfiguration('child_frame'),
                                'est.min_range': float(LaunchConfiguration('min_range').perform(context)),
@@ -43,6 +54,7 @@ def generate_launch_description():
         DeclareLaunchArgument('maps_root', default_value='~/unicorn_ws/maps'),
         DeclareLaunchArgument('source', default_value='curve'),   # only 'curve' (kept for old command lines)
         DeclareLaunchArgument('init_from', default_value=''),
+        DeclareLaunchArgument('estimator', default_value='two'),   # two | simple | fg (see the top of this file)
         DeclareLaunchArgument('grid', default_value='true'),
         # GL-5 beams closer than this are dropped: since 2026-11-27 something on the car blocks ~+-75..90 deg at 0.12-0.14 m
         DeclareLaunchArgument('min_range', default_value='0.3'),
