@@ -190,6 +190,7 @@ class TwoStage:
         Q = np.diag([p.two_q_xy ** 2, p.two_q_xy ** 2, math.radians(p.two_q_yaw) ** 2] + ([p.two_q_scale ** 2] if p.two_scale else [])) * dt
         self.PT = self.PT + Q
         P, O = self.submap(XO)
+        self.last_P = P                                        # for the /locest/submap topic
         px, py = P[:, 0], P[:, 1]; sx, sy = O[:, 0], O[:, 1]
         k = p.n_eff / len(px) / p.sig_scan ** 2
         rng = np.hypot(px - sx, py - sy)

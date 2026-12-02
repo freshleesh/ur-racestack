@@ -9,6 +9,8 @@ Map ('map' frame, same frame as the raceline): maps/<map>/locest/curves.npz (tra
   (The cell map, source=cells, was removed 2026-12-02.)
 Estimate (2026-12-02): two-stage (twostage.py) - lidar odometry on its own 3 s local map, that local map matched to the
   curve map at every scan (est.two_sub_T sets the length, live from the RViz System panel).
+/locest/submap (sensor_msgs/PointCloud2, frame map, submap_hz): the local map the estimate is matched with, placed on the
+  map (the scans of the last est.two_sub_T seconds, one point per 5 cm).
 Wheel speed corrected with the VESC motor current (/vesc/sensors/core, est.wheel_cur) when vesc_msgs is available.
 Output:  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
   twist = wheel speed + yaw rate), TF map -> locest_base_link.  Point ff_controller at it with pose_topic:=/locest/odometry.
@@ -30,7 +32,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy, qos_profile_sensor_data
 from rclpy.time import Time
-from sensor_msgs.msg import Imu, LaserScan
+from sensor_msgs.msg import Imu, LaserScan, PointCloud2, PointField
 from tf2_ros import Buffer, TransformBroadcaster, TransformListener
 
 from locest_ros.curve_est import CurveEstimator, CurveParams
@@ -98,6 +100,9 @@ class LocestNode(Node):
         # the scan as locest sees it (beams outside est.min_range..est.max_range -> inf), same frame as /scan: for RViz
         out = P('scan_out_topic', '/locest/scan')
         self.scan_pub = self.create_publisher(LaserScan, out, qos_profile_sensor_data) if out else None
+        # the local map (submap) on the map, for RViz
+        self.sub_hz = float(P('submap_hz', 5.0)); self.t_sub = 0.0
+        self.sub_pub = self.create_publisher(PointCloud2, P('submap_topic', '/locest/submap'), qos_profile_sensor_data) if self.sub_hz > 0 else None
         self.create_subscription(LaserScan, P('scan_topic', '/scan'), self.scan_cb, qos_profile_sensor_data)
         self.create_subscription(Imu, P('imu_topic', '/microstrain/imu/data_raw'), self.imu_cb, qos_profile_sensor_data)
         self.create_subscription(Odometry, P('wheel_topic', '/vesc/odom'), self.odom_cb, qos_profile_sensor_data)
@@ -244,6 +249,25 @@ class LocestNode(Node):
             if len(e.log) > 200:
                 e.log = e.log[-50:]
         self.publish(m.header.stamp, v, w - e.b)
+        if self.sub_pub is not None and t - self.t_sub >= 1.0 / self.sub_hz and getattr(e, 'twost', None) is not None:
+            self.t_sub = t
+            self.publish_submap(m.header.stamp)
+
+    def publish_submap(self, st):
+        ts = self.est.twost
+        P = getattr(ts, 'last_P', None)                        # the submap of the last map match (no extra work)
+        if P is None or not len(P):
+            return
+        T = ts.T; c, s = math.cos(T[2]), math.sin(T[2])
+        xyz = np.zeros((len(P), 3), np.float32)
+        xyz[:, 0] = T[0] + c * P[:, 0] - s * P[:, 1]; xyz[:, 1] = T[1] + s * P[:, 0] + c * P[:, 1]
+        msg = PointCloud2()
+        msg.header.stamp = st; msg.header.frame_id = self.map_frame
+        msg.height = 1; msg.width = len(xyz)
+        msg.fields = [PointField(name=n, offset=4 * i, datatype=PointField.FLOAT32, count=1) for i, n in enumerate('xyz')]
+        msg.is_bigendian = False; msg.point_step = 12; msg.row_step = 12 * len(xyz); msg.is_dense = True
+        msg.data = xyz.tobytes()
+        self.sub_pub.publish(msg)
 
     def publish(self, st, v, w):
         x, y, yaw = self.est.X
