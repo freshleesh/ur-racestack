@@ -18,7 +18,7 @@
   <img alt="lap (map f): 18.5 s" src="https://img.shields.io/badge/lap%20(map%20f)-18.5%20s-FF5C6C?style=flat-square">
 </p>
 
-<p align="center"><sub><b>racestack</b> · <a href="https://github.com/unicorn-racing/pitwall">pitwall</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
+<p align="center"><sub><b>racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
   <img src="docs/img/race.gif" alt="racestack overtaking on the built-in simulator, seen in UR Pitwall" width="100%">
@@ -61,7 +61,7 @@ UNICORN Racing의 1/10 자율주행 레이싱 스택을 Rust로 옮긴 것이다
 |---|---|
 | `crates/` | 알고리즘 크레이트 (Cargo 워크스페이스). 아래 표 |
 | `crates/unicorn-slam/` | submodule [`lidar2d-slam`](https://github.com/unicorn-racing/lidar2d-slam): 2D 라이다 SLAM과 위치 추정 (Cartographer 2D 포팅) |
-| `pitwall/` | submodule [`pitwall`](https://github.com/unicorn-racing/pitwall): 레이스 뷰어 UR Pitwall과 텔레메트리 규약 (자기 Cargo 워크스페이스) |
+| `pitwall/` | submodule [`ur-pit`](https://github.com/unicorn-racing/ur-pit): 레이스 뷰어 UR Pitwall과 텔레메트리 규약 (자기 Cargo 워크스페이스) |
 | `ros/` | ROS 2 Jazzy 노드(r2r), launch 파일, 빌드 스크립트. Docker 안에서 빌드한다 |
 | `docker/` | 빌드·실행 이미지 `unicorn-rust:jazzy` (ROS 2 Jazzy + Rust) |
 | `baseline/` | 원래 스택과 같은 값을 내는지 비교하는 fixture와 생성 스크립트 |

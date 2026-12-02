@@ -3,4 +3,4 @@
 	url = https://github.com/unicorn-racing/lidar2d-slam.git
 [submodule "pitwall"]
 	path = pitwall
-	url = https://github.com/unicorn-racing/pitwall.git
+	url = https://github.com/unicorn-racing/ur-pit.git
