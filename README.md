@@ -1,4 +1,55 @@
-# racestack
+<!-- ur-header:start -->
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/unicorn-racing/.github/main/profile/assets/logo-dark.png">
+    <img src="https://raw.githubusercontent.com/unicorn-racing/.github/main/profile/assets/logo-light.png" alt="UNICORN Racing" width="150">
+  </picture>
+</p>
+
+<h1 align="center">racestack</h1>
+
+<p align="center"><b>UNICORN Racing's 1/10 autonomous racing stack, in Rust</b></p>
+
+<p align="center">
+  <img alt="license: MIT" src="https://img.shields.io/badge/license-MIT-2ED47A?style=flat-square">
+  <img alt="Rust: stable" src="https://img.shields.io/badge/Rust-stable-B7410E?style=flat-square&logo=rust&logoColor=white">
+  <img alt="ROS 2: Jazzy" src="https://img.shields.io/badge/ROS%202-Jazzy-22314E?style=flat-square&logo=ros&logoColor=white">
+  <img alt="tests: 522" src="https://img.shields.io/badge/tests-522-FFD166?style=flat-square">
+  <img alt="lap (map f): 18.5 s" src="https://img.shields.io/badge/lap%20(map%20f)-18.5%20s-FF5C6C?style=flat-square">
+</p>
+
+<p align="center"><sub><b>racestack</b> · <a href="https://github.com/unicorn-racing/pitwall">pitwall</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
+
+<p align="center">
+  <img src="docs/img/race.gif" alt="racestack overtaking on the built-in simulator, seen in UR Pitwall" width="100%">
+</p>
+
+<p align="center"><sub>built-in simulator, map <code>f</code>: localization, planner, overtaking and the state machine, replayed in UR Pitwall</sub></p>
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+**🏎️ Same topics, less CPU**<br>
+Drop-in for the lab's ROS 2 stack: same topics and config files, the Python/C++ nodes rewritten in Rust. Whole-stack CPU 452-485 % → 44-47 % (<code>docs/IMPROVEMENTS_ko.md</code>).
+
+</td>
+<td width="33%" valign="top">
+
+**🧩 Crates first**<br>
+Planning, control, localization, perception and prediction are plain Cargo crates; ROS 2 is a thin layer on top.
+
+</td>
+<td width="33%" valign="top">
+
+**🛡️ Fail-closed**<br>
+A drive gate between the controller and the motor: no deadman, stale inputs or no pad → zero command.
+
+</td>
+</tr>
+</table>
+
+<!-- ur-header:end -->
 
 UNICORN Racing의 1/10 자율주행 레이싱 스택을 Rust로 옮긴 것이다. 연구실 스택
 [`HMCL-UNIST/unicorn-racing-stack`](https://github.com/HMCL-UNIST/unicorn-racing-stack)(ROS 2, Python/C++)의 노드를 같은 토픽,
