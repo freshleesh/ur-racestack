@@ -45,6 +45,13 @@ class Params:
     init_reg: bool = False        # align the start pose to the map with the first scans (yaw grid + free GN)
     p0_pos: float = 0.05          # initial sigma [m] / [deg] after the start alignment
     p0_yaw: float = 1.0
+    # wheel speed correction from the VESC motor current (2026-12-01): v = v_wheel / (1 + c0 + cp * max(I, 0) + cn * min(I, 0)).
+    # The wheel reads high while driving hard (slip) and low while braking. Fitted against the map path length on
+    # rec_1128_1350 / rec_1130_1657 (1 s windows: wheel distance error rms 3.9 % -> 1.8 %; on 12-01 bags 4-5 % -> 1.9-2.7 %).
+    wheel_cur: bool = True       # used only when the node gets /vesc/sensors/core
+    wheel_c0: float = -0.038
+    wheel_cp: float = 0.0032     # per A (driving)
+    wheel_cn: float = 0.0034     # per A (braking, I < 0)
 
 
 def se2(x, y, a):
@@ -71,7 +78,7 @@ class Estimator:
         self.raw = []             # (t, w raw, v) of every prediction: the factor graph integrates its own odometry
 
     # ------------------------------------------------------------------ prediction
-    def predict(self, t, w, v):
+    def predict(self, t, w, v, i_motor=None):
         if self.t is None:
             self.t = t
             self.hist.append((t, *self.X))
@@ -81,6 +88,8 @@ class Estimator:
             return
         dt = min(dt, 0.1)
         p = self.p
+        if p.wheel_cur and i_motor is not None:
+            v = v / (1.0 + p.wheel_c0 + p.wheel_cp * max(i_motor, 0.0) + p.wheel_cn * min(i_motor, 0.0))
         self.raw.append((t, w, v))
         if len(self.raw) > 3000:
             self.raw = self.raw[-2000:]

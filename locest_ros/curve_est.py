@@ -23,8 +23,37 @@ class CurveParams(Params):
     # update. Offline on the changed track it cut the U-turn-exit heading twists 3.2 s -> 0.5 s, normal track unchanged.
     # Default on since the first drive with it (rec_1201_1444, up to 5.8 m/s): 4 U-turn exits off by > 1.5 deg vs the
     # gyro for 0.25 / 0.04 / 0 / 0.14 s (the old update on the same bag: 1.1-1.3 s each, up to 3.5 deg), jitter the same,
-    # update 14-17 ms on the car. false = the old single-scan update.
-    fg: bool = True
+    # update 14-17 ms on the car. false = the old single-scan update. Off since 2026-12-02 (two-stage is the default).
+    fg: bool = False
+    # two-stage (twostage.py), 2026-12-01: lidar-odometry local frame + a slowly moving map <- odom transform matched with
+    # a 2 s submap. Takes precedence over fg when true.
+    # Default 2026-12-02 (offline, 1350/1657/1444/1447/1454): the LO local map (3 s) matched to the map at every scan.
+    # Normal-track fit 0.76/0.83 (fg 0.90), steps <= 3-7 cm, U-turn exit on the changed track steadier than fg
+    # (rec_1201_1454 -0.9..+2.2 deg per lap vs fg -2.4..+3.1); lap-to-lap at the same place 1.4 cm (map-free check).
+    two: bool = True             # 2026-12-02 default: two-stage, the LO local map (3 s) matched to the map every scan
+    two_every: int = 1           # map alignment every n scans (1 = every scan, 40 Hz)
+    two_sub_T: float = 3.0       # [s] submap length (with two_from_lo: the LO local map length; live from the RViz System panel)
+    two_vox: float = 0.05        # [m]
+    two_q_xy: float = 1.0        # [m/sqrt(s)] how fast map <- odom may move (large = every match is taken almost as is)
+    two_q_yaw: float = 20.0      # [deg/sqrt(s)]
+    two_map_xy: float = 0.01     # [m] map error seen by a submap match
+    two_map_yaw: float = 0.2     # [deg]
+    two_map_tau: float = 0.0     # [s] that map error stays the same for this long (correlated between updates)
+    two_lo_yaw_prior: float = 1.0  # lidar odometry: weight of the gyro yaw prior (translation prior 0.1)
+    two_lo_ps: float = 1.0       # lidar odometry: weight of the wheel translation prior
+    two_lo_soft: bool = True     # lidar odometry: thickness weighting instead of the 1 cm flatness cut (lo.py soft)
+    two_scale: bool = False      # estimate the lidar-odometry scale with map <- odom (LO path length reads ~1 % long)
+    two_scale_p0: float = 0.02   # initial std of the scale
+    two_q_scale: float = 0.002   # [1/sqrt(s)] how fast the scale may change
+    two_refine: bool = False     # submap internal optimization: keyframe poses adjusted to each other (scan-to-scan, no map) before the map match
+    two_ref_kf: int = 4          # keyframe every n scans
+    two_ref_iters: int = 3
+    two_ref_sig_xy: float = 0.005  # [m] LO relative motion between keyframes (1 sigma)
+    two_ref_sig_yaw: float = 0.003  # [rad]
+    two_ref_loop_gap: float = 4.0  # [s] also match every keyframe to keyframes at least this far apart in time (the same place one lap earlier)
+    two_from_lo: bool = True     # the map is matched with the lidar odometry's own local map (one window, two_sub_T long) instead of a separate submap
+    two_piece: bool = False      # wall-segment weights in the map match: a segment that sits off the map unlike the others (a moved wall) counts less
+    two_piece_size: float = 0.5  # [m] segment = cell of this size in the submap
     fg_T: float = 0.5            # [s] window
     fg_neff: float = 1500.0      # effective points of the one map factor of the window
     fg_iters: int = 2            # GN iterations per scan (warm start)
@@ -64,10 +93,36 @@ class CurveEstimator(Estimator):
         self.log.append((t_ref, float(np.mean(np.abs(d) < 0.10)), float(np.hypot(dXf[0], dXf[1])), float(wrap(dXf[2])), *np.sqrt(np.diag(self.P)), 1.0))
         return True
 
+    twost = None
+
+    def update_two(self, scan):
+        from locest_ros.twostage import TwoStage
+        p = self.p
+        t0, dti, amin, ainc, rng = scan
+        t_ref, px, py = self.scan_points(t0 + p.scan_dt, dti, amin, ainc, rng)
+        if len(px) < 30:
+            return False
+        Xf = self.pose_at(t_ref)
+        if self.twost is None or (self.twost.scans and t_ref - self.twost.scans[-1][0] > 0.5):
+            self.twost = TwoStage(self, Xf)
+        X, P = self.twost.scan(t_ref, px, py)
+        T_corr = se2(*X) @ np.linalg.inv(se2(*Xf))
+        def apply(Xs):
+            T = T_corr @ se2(*Xs)
+            return np.array([T[0, 2], T[1, 2], math.atan2(T[1, 0], T[0, 0])])
+        self.X = apply(self.X); self.P = P
+        self.hist = [(h[0], *apply(np.array(h[1:4]))) if h[0] >= t_ref - 0.05 else h for h in self.hist]
+        self.stats['scans'] += 1
+        self.log.append((t_ref, 1.0, 0.0, 0.0, *np.sqrt(np.diag(self.P)), 1.0))
+        return True
+
     def update(self, scan):
         if not self.p.use_scan or not self.hist:
             return False
         p = self.p
+        if p.two:
+            return self.update_two(scan)
+        self.twost = None
         if p.fg:
             return self.update_fg(scan)
         self.fgraph = None

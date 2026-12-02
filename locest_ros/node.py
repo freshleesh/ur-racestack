@@ -3,11 +3,13 @@
 Same estimator as the offline evaluation (loc_data/locest, "v3": Cauchy 3 cm, n_eff 80, scan_dt 0):
   predict at IMU rate (yaw rate about base z + /vesc/odom speed; the wheel odometry's rotation is NOT used),
   per-beam deskew, MAP Gauss-Newton scan-to-distance-field match with the prediction as prior.
-Map ('map' frame, same frame as the raceline):
-  source=cells : maps/<map>/locest/map.npz      (2D mapper output: occupied cell centres + res)
-  source=curve : maps/<map>/locest/curves.npz   (track boundaries as closed curves, loc_data/curvemap, 2026-11-28):
-                 signed distance + normal field, back-face check, incidence weight, gate 30 -> 10 cm (curve_est.py).
-                 The curves are published once (latched) on /locest/curves (visualization_msgs/MarkerArray) for RViz.
+Map ('map' frame, same frame as the raceline): maps/<map>/locest/curves.npz (track boundaries as closed curves,
+  loc_data/curvemap, 2026-11-28): signed distance + normal field, back-face check, incidence weight (curve_est.py).
+  The curves are published once (latched) on /locest/curves (visualization_msgs/MarkerArray) for RViz.
+  (The cell map, source=cells, was removed 2026-12-02.)
+Estimate (2026-12-02): two-stage (twostage.py) - lidar odometry on its own 3 s local map, that local map matched to the
+  curve map at every scan (est.two_sub_T sets the length, live from the RViz System panel).
+Wheel speed corrected with the VESC motor current (/vesc/sensors/core, est.wheel_cur) when vesc_msgs is available.
 Output:  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
   twist = wheel speed + yaw rate), TF map -> locest_base_link.  Point ff_controller at it with pose_topic:=/locest/odometry.
 Start: hold the car still >= 1 s (gyro bias), then give the pose with RViz "2D Pose Estimate" (/initialpose),
@@ -32,8 +34,10 @@ from sensor_msgs.msg import Imu, LaserScan
 from tf2_ros import Buffer, TransformBroadcaster, TransformListener
 
 from locest_ros.curve_est import CurveEstimator, CurveParams
-from locest_ros.estimator import Estimator, Params
-from locest_ros.field import DistanceField
+try:
+    from vesc_msgs.msg import VescStateStamped
+except ImportError:                      # laptop without the VESC driver package: no current correction
+    VescStateStamped = None
 
 
 def stamp(h):
@@ -57,22 +61,25 @@ class LocestNode(Node):
         P = lambda n, d: self.declare_parameter(n, d).value
         self.map_name = P('map', 'map_1121_1425')
         self.maps_root = os.path.expanduser(P('maps_root', '~/unicorn_ws/maps'))
-        self.source = P('source', 'cells')
+        self.source = P('source', 'curve')          # only 'curve' (kept so old launch lines still work)
         self.map_frame = P('map_frame', 'map')
         self.base_frame = P('base_frame', 'base_link')                 # car frame the sensors' TFs refer to
         self.out_frame = P('child_frame', 'locest_base_link')          # published child frame
         self.publish_tf = P('publish_tf', True)
         self.init_from = P('init_from', '')          # '' = only /initialpose
         self.bias_s = P('bias_still_s', 1.0)
-        self.curve = self.source == 'curve'
-        prm = CurveParams() if self.curve else Params()
+        if self.source != 'curve':
+            self.get_logger().error(f"source '{self.source}' is gone (cell map removed 2026-12-02); using the curve map")
+            self.source = 'curve'
+        self.curve = True
+        prm = CurveParams()
         for k, v in list(prm.__dict__.items()):                        # every estimator parameter is a ROS param
             setattr(prm, k, type(v)(P('est.' + k, v)))
         prm.init_reg = False
         self.prm = prm
         self.add_on_set_parameters_callback(self.on_params)
         self.F = self.load_map()
-        self.Est = CurveEstimator if self.curve else Estimator
+        self.Est = CurveEstimator
         if self.curve:
             self.curve_pub = self.create_publisher(MarkerArray, '/locest/curves', QoSProfile(
                 depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
@@ -82,6 +89,7 @@ class LocestNode(Node):
         self.est = None
         self.imu_still = deque(maxlen=2000)       # (t, w) while the wheels are still, for the gyro bias
         self.odom = deque(maxlen=400)              # (t, v)
+        self.i_motor = None                        # latest VESC motor current [A]
         self.scans = deque(maxlen=20)
         self.bias = None
         self.n_upd = 0; self.n_rej = 0; self.t_upd = deque(maxlen=200); self.inl = deque(maxlen=40)
@@ -93,6 +101,8 @@ class LocestNode(Node):
         self.create_subscription(LaserScan, P('scan_topic', '/scan'), self.scan_cb, qos_profile_sensor_data)
         self.create_subscription(Imu, P('imu_topic', '/microstrain/imu/data_raw'), self.imu_cb, qos_profile_sensor_data)
         self.create_subscription(Odometry, P('wheel_topic', '/vesc/odom'), self.odom_cb, qos_profile_sensor_data)
+        if VescStateStamped is not None:
+            self.create_subscription(VescStateStamped, P('core_topic', '/vesc/sensors/core'), self.core_cb, qos_profile_sensor_data)
         self.create_subscription(PoseWithCovarianceStamped, '/initialpose', self.initpose_cb, 5)
         if self.init_from:
             self.create_subscription(Odometry, self.init_from, self.init_from_cb, 5)
@@ -122,16 +132,11 @@ class LocestNode(Node):
     # ------------------------------------------------------------------ setup
     def load_map(self):
         d = os.path.join(self.maps_root, self.map_name)
-        if self.source == 'curve':
-            from locest_ros.curvefield import CurveField
-            f = os.path.join(d, 'locest', 'curves.npz')
-            F = CurveField.load(f)
-            self.get_logger().info(f'curves: {len(F.curves)} closed curves, ' +
-                                   ', '.join(f'{np.sum(np.hypot(*np.diff(np.vstack([c, c[:1]]), axis=0).T)):.1f} m' for c in F.curves))
-        else:
-            f = os.path.join(d, 'locest', 'map.npz')
-            Z = np.load(f)
-            F = DistanceField.from_cells(Z['cells'], float(Z['res']))
+        from locest_ros.curvefield import CurveField
+        f = os.path.join(d, 'locest', 'curves.npz')
+        F = CurveField.load(f)
+        self.get_logger().info(f'curves: {len(F.curves)} closed curves, ' +
+                               ', '.join(f'{np.sum(np.hypot(*np.diff(np.vstack([c, c[:1]]), axis=0).T)):.1f} m' for c in F.curves))
         self.get_logger().info(f'map: {f}  ({F.W}x{F.H} cells, {F.res} m)')
         return F
 
@@ -190,6 +195,9 @@ class LocestNode(Node):
             p = m.pose.pose
             self.start(p.position.x, p.position.y, yaw_of(p.orientation), self.init_from)
 
+    def core_cb(self, m):
+        self.i_motor = float(m.state.current_motor)
+
     def odom_cb(self, m):
         self.odom.append((stamp(m.header), m.twist.twist.linear.x))
 
@@ -220,7 +228,7 @@ class LocestNode(Node):
                 self.imu_still.clear()
             return
         e = self.est
-        e.predict(t, w, v)
+        e.predict(t, w, v, self.i_motor)
         while self.scans:
             s = self.scans[0]
             t_ref = s[0] + self.prm.scan_dt + s[1] * (len(s[4]) - 1)

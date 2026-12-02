@@ -1,7 +1,7 @@
-"""locest 2D localization (GL-5 + IMU + wheel) on maps/<map>.
-    ros2 launch locest_ros locest.launch.py map:=map_1123_1442 source:=cells   # 2D mapper map  (maps/<map>/locest/map.npz)
-    ros2 launch locest_ros locest.launch.py map:=map_1127_1959 source:=curve   # track boundary curves (maps/<map>/locest/curves.npz)
-                                                                              # + /locest/curves MarkerArray for RViz
+"""locest 2D localization (GL-5 + IMU + wheel) on the track-boundary curves maps/<map>/locest/curves.npz.
+    ros2 launch locest_ros locest.launch.py map:=map_1127_1959
+  Two-stage estimate (2026-12-02): lidar odometry on a 3 s local map, matched to the curves at every scan.
+  /locest/curves MarkerArray for RViz. (The cell map, source:=cells, was removed 2026-12-02.)
 Publishes /locest/odometry + TF map -> <child_frame> (base_link from the manager profiles, locest_base_link by default). Needs low_level.
 Also serves the map's 2D grid (maps/<map>/grid/<map>.yaml) on /locest/grid for RViz (grid:=false to skip):
 a small OccupancyGrid, sent once (transient local).
@@ -39,9 +39,9 @@ def _nodes(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument('map', default_value='map_1123_1442'),
+        DeclareLaunchArgument('map', default_value='map_1127_1959'),
         DeclareLaunchArgument('maps_root', default_value='~/unicorn_ws/maps'),
-        DeclareLaunchArgument('source', default_value='cells'),
+        DeclareLaunchArgument('source', default_value='curve'),   # only 'curve' (kept for old command lines)
         DeclareLaunchArgument('init_from', default_value=''),
         DeclareLaunchArgument('grid', default_value='true'),
         # GL-5 beams closer than this are dropped: since 2026-11-27 something on the car blocks ~+-75..90 deg at 0.12-0.14 m
