@@ -29,6 +29,7 @@ def _nodes(context):
             'fg': {'est.two': False, 'est.fg': True}}
     if est not in mode:
         raise RuntimeError(f"estimator:={est} (two | simple | fg)")
+    mode[est]['est.two_sub_T'] = float(LaunchConfiguration('submap').perform(context))
     nodes = [Node(package='locest_ros', executable='locest_node', name='locest', output='screen',
                   parameters=[{**mode[est], 'map': name, 'maps_root': root, 'source': LaunchConfiguration('source'),
                                'init_from': LaunchConfiguration('init_from'),
@@ -54,7 +55,8 @@ def generate_launch_description():
         DeclareLaunchArgument('maps_root', default_value='~/unicorn_ws/maps'),
         DeclareLaunchArgument('source', default_value='curve'),   # only 'curve' (kept for old command lines)
         DeclareLaunchArgument('init_from', default_value=''),
-        DeclareLaunchArgument('estimator', default_value='two'),   # two | simple | fg (see the top of this file)
+        DeclareLaunchArgument('estimator', default_value='two'),
+        DeclareLaunchArgument('submap', default_value='1.0'),   # [s] est.two_sub_T at start (live: RViz System panel slider)   # two | simple | fg (see the top of this file)
         DeclareLaunchArgument('grid', default_value='true'),
         # GL-5 beams closer than this are dropped: since 2026-11-27 something on the car blocks ~+-75..90 deg at 0.12-0.14 m
         DeclareLaunchArgument('min_range', default_value='0.3'),

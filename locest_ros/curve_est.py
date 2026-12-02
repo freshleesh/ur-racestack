@@ -32,7 +32,8 @@ class CurveParams(Params):
     # (rec_1201_1454 -0.9..+2.2 deg per lap vs fg -2.4..+3.1); lap-to-lap at the same place 1.4 cm (map-free check).
     two: bool = True             # 2026-12-02 default: two-stage, the LO local map (3 s) matched to the map every scan
     two_every: int = 1           # map alignment every n scans (1 = every scan, 40 Hz)
-    two_sub_T: float = 3.0       # [s] submap length (with two_from_lo: the LO local map length; live from the RViz System panel)
+    two_sub_T: float = 1.0       # [s] submap length (1 s since 2026-12-02: at 3 s the local map spans 15 m at 5 m/s and
+                                 # smeared; rec_1202_1844 fit 0.55 at 3 s vs 0.68 at 1 s, 0.78 vs 0.62 above 3.5 m/s) (with two_from_lo: the LO local map length; live from the RViz System panel)
     two_vox: float = 0.05        # [m]
     two_q_xy: float = 1.0        # [m/sqrt(s)] how fast map <- odom may move (large = every match is taken almost as is)
     two_q_yaw: float = 20.0      # [deg/sqrt(s)]
