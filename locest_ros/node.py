@@ -11,6 +11,8 @@ Estimate (2026-12-02): two-stage (twostage.py) - lidar odometry on its own 3 s l
   curve map at every scan (est.two_sub_T sets the length, live from the RViz System panel).
 /locest/submap (sensor_msgs/PointCloud2, frame map, submap_hz): the local map the estimate is matched with, placed on the
   map (the scans of the last est.two_sub_T seconds, one point per 5 cm).
+With est.two_odo 1 (default since 2026-12-02) the wheel is not used for the pose: the LO predicts with its own speed and
+  /locest/odometry twist.linear.x is the LO speed (the wheel is only used to see that the car stands still for the gyro bias).
 Wheel speed corrected with the VESC motor current (/vesc/sensors/core, est.wheel_cur) when vesc_msgs is available.
 Output:  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
   twist = wheel speed + yaw rate), TF map -> locest_base_link.  Point ff_controller at it with pose_topic:=/locest/odometry.
@@ -233,6 +235,8 @@ class LocestNode(Node):
                 self.imu_still.clear()
             return
         e = self.est
+        if self.prm.two and int(self.prm.two_odo) == 1 and getattr(e, 'twost', None) is not None:
+            v = e.twost.lo_speed()           # no wheel (est.two_odo 1): prediction and published speed = lidar odometry speed
         e.predict(t, w, v, self.i_motor)
         while self.scans:
             s = self.scans[0]

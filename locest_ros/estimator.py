@@ -75,9 +75,15 @@ class Estimator:
         self.hist = []            # (t, x, y, yaw) after each prediction
         self.stats = {'scans': 0, 'rejected': 0}
         self.log = []             # per scan: t_ref, inlier, |correction|, sqrt(P diag) before
+        self.acc = []             # (t, longitudinal acceleration in base [m/s^2]) when given (add_acc), for the LO prediction
         self.raw = []             # (t, w raw, v) of every prediction: the factor graph integrates its own odometry
 
     # ------------------------------------------------------------------ prediction
+    def add_acc(self, t, ax):
+        self.acc.append((t, ax))
+        if len(self.acc) > 3000:
+            self.acc = self.acc[-2000:]
+
     def predict(self, t, w, v, i_motor=None):
         if self.t is None:
             self.t = t

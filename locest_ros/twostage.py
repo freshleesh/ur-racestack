@@ -40,22 +40,48 @@ class TwoStage:
         self.lo = LidarOdom(T=p.two_sub_T if p.two_from_lo else 3.0, neff=40.0, prior_scale=p.two_lo_ps, prior_scale_yaw=p.two_lo_yaw_prior, soft=bool(p.two_lo_soft)); self.lo_last = None
         self.scans = []                       # (t, X_O, px, py)
         self.T = None; self.PT = None; self.n = 0; self.t_upd = None
+        self.vhist = []                        # (t, raw LO pose) for the LO's own speed (prediction modes 1 / 2)
+        self.wsc = []                          # (LO distance, wheel distance) per scan in curves (mode 3)
+        self.ba = None                         # accelerometer bias (mode 2), from the first still second
         self.s = 1.0; self.XO_raw = None; self.XO = None          # LO scale, previous raw LO pose, scaled odom pose
         self.X0_map = np.array(X0_map, float)
         self.diag = []                         # per map match: (inlier fraction < 3 cm, refine ms)
+
+    def lo_speed(self):
+        if len(self.vhist) < 2:
+            return 0.0
+        (t0, X0), (t1, X1) = self.vhist[0], self.vhist[-1]
+        if t1 - t0 < 1e-3:
+            return 0.0
+        c, s = math.cos(X0[2]), math.sin(X0[2])
+        return (c * (X1[0] - X0[0]) + s * (X1[1] - X0[1])) / (t1 - t0)
 
     def odo(self, ta, tb):
         p = self.e.p; R = np.array(self.e.raw)
         m = (R[:, 0] > ta) & (R[:, 0] < tb)
         ts = np.r_[ta, R[m, 0], tb]
         ws = np.interp(ts, R[:, 0], R[:, 1]) - self.e.b; vs = np.interp(ts, R[:, 0], R[:, 2])
+        mode = int(p.two_odo); vw = vs.copy()
+        if mode == 1:                                          # no wheel: the LO's own speed, held
+            vs = np.full_like(vs, self.lo_speed())
+        elif mode == 2 and self.e.acc:                         # LO speed + integrated acceleration
+            A = np.array(self.e.acc)
+            if self.ba is None:
+                still = A[(A[:, 0] > A[-1, 0] - 1.0)]
+                if abs(vw).max() < 0.02 and len(still) > 50: self.ba = float(np.median(still[:, 1]))
+            ax = np.interp(ts, A[:, 0], A[:, 1]) - (self.ba or 0.0)
+            vs = self.lo_speed() + np.r_[0, np.cumsum(0.5 * (ax[1:] + ax[:-1]) * np.diff(ts))]
+        elif mode == 3 and len(self.wsc) > 20:                 # wheel x scale learnt from the LO in curves
+            W = np.array(self.wsc); sc = float(np.clip(W[:, 0].sum() / max(W[:, 1].sum(), 1e-6), 0.8, 1.25))
+            vs = vs * sc; self.scale = sc
         d = np.zeros(3); C = np.zeros((3, 3))
         for k in range(len(ts) - 1):
             dt = ts[k + 1] - ts[k]
             if dt <= 0: continue
             v, w = vs[k], ws[k]; am = d[2] + 0.5 * w * dt; c, s = math.cos(am), math.sin(am)
             F = np.array([[1, 0, -v * s * dt], [0, 1, v * c * dt], [0, 0, 1]]); G = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
-            S = np.diag([(p.sig_v0 + p.sig_vk * abs(v)) ** 2, (p.sig_lat0 + p.sig_latk * abs(v)) ** 2, (0.012 + 0.005 * abs(w)) ** 2])
+            sv = p.two_pred_sig if mode in (1, 2) else p.sig_v0 + p.sig_vk * abs(v)
+            S = np.diag([sv ** 2, (p.sig_lat0 + p.sig_latk * abs(v)) ** 2, (0.012 + 0.005 * abs(w)) ** 2])
             d = np.array([d[0] + v * c * dt, d[1] + v * s * dt, d[2] + w * dt])
             C = F @ C @ F.T + G @ S @ G.T * dt
         return d, C + 1e-10 * np.eye(3)
@@ -69,7 +95,14 @@ class TwoStage:
             d, C = self.odo(self.lo_last, t)
         if p.two_from_lo:
             self.lo.T = p.two_sub_T                             # live (RViz slider): the local map keeps this many seconds
-        XO_raw, _ = self.lo.add(t, px, py, d, np.linalg.inv(C)); self.lo_last = t
+        XO_raw, _ = self.lo.add(t, px, py, d, np.linalg.inv(C))
+        if self.lo_last is not None and int(p.two_odo) == 3 and abs(d[2]) > 0.3 * (t - self.lo_last):   # curve: walls fix the distance
+            dl = pose_of(np.linalg.inv(se2(*self.vhist[-1][1])) @ se2(*XO_raw)) if self.vhist else d
+            Rw = np.array(self.e.raw); m = (Rw[:, 0] > self.lo_last) & (Rw[:, 0] <= t)
+            dw = float(np.sum(Rw[m, 2]) * (t - self.lo_last) / max(m.sum(), 1))
+            self.wsc.append((math.hypot(dl[0], dl[1]), abs(dw))); self.wsc = self.wsc[-400:]   # ~10 s of curves
+        self.lo_last = t
+        self.vhist.append((t, XO_raw.copy())); self.vhist = [h for h in self.vhist if t - h[0] <= 0.1]
         b = np.zeros(2)
         if not p.two_scale or self.XO is None:
             XO = XO_raw.copy() if self.XO is None else pose_of(se2(*self.XO) @ np.linalg.inv(se2(*self.XO_raw)) @ se2(*XO_raw))

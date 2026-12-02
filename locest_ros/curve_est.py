@@ -55,6 +55,13 @@ class CurveParams(Params):
     two_ref_sig_xy: float = 0.005  # [m] LO relative motion between keyframes (1 sigma)
     two_ref_sig_yaw: float = 0.003  # [rad]
     two_ref_loop_gap: float = 4.0  # [s] also match every keyframe to keyframes at least this far apart in time (the same place one lap earlier)
+    # LO motion prediction (2026-12-02 test): 0 wheel speed (+ current correction), 1 none (constant velocity from the LO
+    # itself), 2 IMU (LO velocity + integrated longitudinal acceleration), 3 wheel x scale learnt from the LO in curves.
+    # 1 since 2026-12-02: the wheel read 4-15 % long that day (tyre slip, gain unchanged) and the simple filter lost the
+    # left straight; with the 1 s submap all four modes gave the same fit (1832/1839/1844 0.66-0.69, 1350/1657 0.89),
+    # so the position no longer depends on the tyres. The node then also predicts and publishes the LO speed.
+    two_odo: int = 1
+    two_pred_sig: float = 0.5    # [m/s] speed uncertainty of the prediction in modes 1 / 2 (per sqrt(s))
     two_from_lo: bool = True     # the map is matched with the lidar odometry's own local map (one window, two_sub_T long) instead of a separate submap
     two_piece: bool = False      # wall-segment weights in the map match: a segment that sits off the map unlike the others (a moved wall) counts less
     two_piece_size: float = 0.5  # [m] segment = cell of this size in the submap
