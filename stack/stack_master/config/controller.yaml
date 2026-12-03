@@ -1,5 +1,6 @@
 controller_manager:
   ros__parameters:
+    max_input_age: 0.2           # odom, frenet, behavior (+ scan in FTGONLY) older than this [s] -> zero command; 0 = off
     t_clip_min: 0.7
     t_clip_max: 8.0
     m_l1: 0.47

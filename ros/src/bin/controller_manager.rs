@@ -1,5 +1,9 @@
 //! ROS 2 node for `unicorn_control`. Replaces `controller/controller_manager.py`:
 //! same topics, same parameter file, same 50 Hz loop.
+//!
+//! Input freshness: if `/car_state/odom`, `/car_state/odom_frenet` or `/behavior_strategy` (and `/scan` in
+//! FTGONLY) has not arrived for `max_input_age` seconds (default 0.2; 0 disables), it publishes a zero
+//! command instead of steering on the last message, and logs once when that starts and when it ends.
 
 use futures::{executor::LocalPool, task::LocalSpawnExt, StreamExt};
 use r2r::ackermann_msgs::msg::AckermannDriveStamped;
@@ -14,6 +18,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 use unicorn_control::l1::{ControlInput, L1Controller, L1Params, LocalWaypoint, Opponent, State};
+use unicorn_control::freshness::{Freshness, Input, Transition, REQUIRED_FTG, REQUIRED_TRACKING};
 use unicorn_control::{Ftg, FtgParams};
 use unicorn_core::FrenetConverter;
 use unicorn_nodes::{
@@ -21,7 +26,25 @@ use unicorn_nodes::{
 };
 
 const LOOP_RATE: f64 = 50.0;
-const STATE_MACHINE_RATE: f64 = 40.0;
+const DEFAULT_MAX_INPUT_AGE: f64 = 0.2;
+
+fn max_input_age(y: &serde_yaml::Value) -> f64 {
+    y.get("max_input_age")
+        .and_then(serde_yaml::Value::as_f64)
+        .unwrap_or(DEFAULT_MAX_INPUT_AGE)
+}
+
+/// Seconds on the node's clock (ROS time, so it follows the simulator clock).
+fn now_s(clock: &mut Clock) -> Option<f64> {
+    clock.get_now().ok().map(|d| d.as_secs_f64())
+}
+
+/// Records the receive time of `input` on its own clock.
+fn mark(fresh: &RefCell<Freshness>, clock: &mut Clock, input: Input) {
+    if let Some(t) = now_s(clock) {
+        fresh.borrow_mut().mark(input, t);
+    }
+}
 
 #[derive(Default)]
 struct Inputs {
@@ -33,7 +56,6 @@ struct Inputs {
     waypoints: Option<Vec<LocalWaypoint>>,
     state: String,
     opponent: Option<Opponent>,
-    safety_counter: u32,
     scan: Option<LaserScan>,
 }
 
@@ -82,6 +104,8 @@ fn main() -> NodeResult {
     // replaces the L1 and FTG parameters; the controllers keep their internal state.
     let live_params = Rc::new(RefCell::new(params));
     let node_params = node.params.clone();
+    let fresh = Rc::new(RefCell::new(Freshness::new(max_input_age(&yaml))));
+    r2r::log_info!(&logger, "max_input_age {} s (0 = no input freshness check)", fresh.borrow().max_age);
 
     let drive_pub =
         node.create_publisher::<AckermannDriveStamped>(&drive_topic, QosProfile::default())?;
@@ -95,6 +119,7 @@ fn main() -> NodeResult {
     let (param_future, mut param_events) = node.make_parameter_handler()?;
     spawner.spawn_local(param_future)?;
     let (lp, c, f, log) = (live_params.clone(), controller.clone(), ftg.clone(), logger.clone());
+    let fr = fresh.clone();
     spawner.spawn_local(async move {
         while let Some((name, _)) = param_events.next().await {
             let yaml = params_arc_to_yaml(&node_params);
@@ -105,6 +130,7 @@ fn main() -> NodeResult {
                     }
                     *lp.borrow_mut() = p;
                     f.borrow_mut().params = ftg_params(&yaml);
+                    fr.borrow_mut().max_age = max_input_age(&yaml);
                     r2r::log_info!(&log, "parameter {name} applied");
                 }
                 Err(e) => r2r::log_error!(&log, "parameter {name} not applied: {e}"),
@@ -114,9 +140,11 @@ fn main() -> NodeResult {
 
     let mut sub =
         node.subscribe::<BehaviorStrategy>("/behavior_strategy", QosProfile::default())?;
-    let i = inputs.clone();
+    let (i, fr) = (inputs.clone(), fresh.clone());
+    let mut clk = Clock::create(ClockType::RosTime)?;
     spawner.spawn_local(async move {
         while let Some(m) = sub.next().await {
+            mark(&fr, &mut clk, Input::Behavior);
             let mut s = i.borrow_mut();
             s.opponent = m.trailing_targets.first().map(|o| Opponent {
                 s: o.s_center,
@@ -131,15 +159,16 @@ fn main() -> NodeResult {
                     .map(|w| LocalWaypoint::from(&wpnt_from_msg(w)))
                     .collect(),
             );
-            s.safety_counter = 0;
             s.state = m.state;
         }
     })?;
 
     let mut sub = node.subscribe::<Odometry>("/car_state/odom", QosProfile::default())?;
-    let i = inputs.clone();
+    let (i, fr) = (inputs.clone(), fresh.clone());
+    let mut clk = Clock::create(ClockType::RosTime)?;
     spawner.spawn_local(async move {
         while let Some(m) = sub.next().await {
+            mark(&fr, &mut clk, Input::Odom);
             let mut s = i.borrow_mut();
             s.speed_now = m.twist.twist.linear.x;
             let p = &m.pose.pose;
@@ -160,18 +189,22 @@ fn main() -> NodeResult {
     })?;
 
     let mut sub = node.subscribe::<Odometry>("/car_state/odom_frenet", QosProfile::default())?;
-    let i = inputs.clone();
+    let (i, fr) = (inputs.clone(), fresh.clone());
+    let mut clk = Clock::create(ClockType::RosTime)?;
     spawner.spawn_local(async move {
         while let Some(m) = sub.next().await {
+            mark(&fr, &mut clk, Input::Frenet);
             let (p, t) = (&m.pose.pose.position, &m.twist.twist.linear);
             i.borrow_mut().frenet = Some([p.x, p.y, t.x, t.y]);
         }
     })?;
 
     let mut sub = node.subscribe::<LaserScan>("/scan", sensor_qos())?;
-    let i = inputs.clone();
+    let (i, fr) = (inputs.clone(), fresh.clone());
+    let mut clk = Clock::create(ClockType::RosTime)?;
     spawner.spawn_local(async move {
         while let Some(m) = sub.next().await {
+            mark(&fr, &mut clk, Input::Scan);
             i.borrow_mut().scan = Some(m);
         }
     })?;
@@ -213,10 +246,9 @@ fn main() -> NodeResult {
     })?;
 
     let mut timer = node.create_wall_timer(Duration::from_secs_f64(1.0 / LOOP_RATE))?;
-    let (i, c) = (inputs, controller);
+    let (i, c, fresh) = (inputs, controller, fresh);
     let mut clock = Clock::create(ClockType::RosTime)?;
     spawner.spawn_local(async move {
-        let stop_after = (LOOP_RATE / STATE_MACHINE_RATE * 10.0) as u32;
         while timer.tick().await.is_ok() {
             let now = match clock.get_now() {
                 Ok(d) => d,
@@ -226,7 +258,7 @@ fn main() -> NodeResult {
                 }
             };
             let stamp = stamp_from(now);
-            let mut s = i.borrow_mut();
+            let s = i.borrow_mut();
             let mut c = c.borrow_mut();
             let (Some(ctl), Some(wps), Some(pose), Some(frenet)) =
                 (c.as_mut(), s.waypoints.clone(), s.pose, s.frenet)
@@ -234,7 +266,20 @@ fn main() -> NodeResult {
                 continue;
             };
 
-            let (speed, steering) = if s.state != "FTGONLY" {
+            let ftg_only = s.state == "FTGONLY";
+            let required = if ftg_only { REQUIRED_FTG } else { REQUIRED_TRACKING };
+            let (stale, transition) = fresh.borrow_mut().check(required, now.as_secs_f64());
+            match transition {
+                Transition::BecameStale(st) => {
+                    r2r::log_error!(&logger, "{st}: commanding zero until it is back. STOPPING!!")
+                }
+                Transition::Recovered => r2r::log_warn!(&logger, "inputs fresh again: control resumes"),
+                Transition::None => {}
+            }
+
+            let (speed, steering) = if stale.is_some() {
+                (0.0, 0.0)
+            } else if !ftg_only {
                 let input = ControlInput {
                     state: State::from_name(&s.state),
                     pose,
@@ -284,13 +329,7 @@ fn main() -> NodeResult {
                     z: out.curvature_waypoints,
                 });
 
-                s.safety_counter += 1;
-                if s.safety_counter >= stop_after {
-                    r2r::log_error!(&logger, "Received no local wpnts. STOPPING!!");
-                    (0.0, 0.0)
-                } else {
-                    (out.speed, out.steering_angle)
-                }
+                (out.speed, out.steering_angle)
             } else {
                 let Some(scan) = s.scan.as_ref() else {
                     continue;
