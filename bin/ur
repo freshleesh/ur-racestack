@@ -4,7 +4,8 @@
 #
 #   ur password-reset   set or change the car's password (asked twice). Applies at once, no restart;
 #                       everyone logged in is logged out.
-#   ur up | boot | down start now | start now and at every power-on | stop everything
+#   ur up               start ur-pit now and at every power-on (until ur down)
+#   ur down             stop ur-pit and everything it started; stays off after a reboot
 #   ur status           running or not, password set or not, the address to open
 #   ur logs             follow the board's log (Ctrl-C to leave)
 #   ur install          put `ur` on this user's PATH (~/.local/bin/ur)
@@ -21,11 +22,11 @@ case "${1:-help}" in
     need_car; "$PIT" password
     # A board started before there was a password does not ask for one yet.
     if docker inspect "$C" >/dev/null 2>&1 && ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$C" | grep -q '^UR_PIT_PASSWORD_FILE='; then
-      echo "the running ur-pit was started without a password: run 'ur up' (or 'ur boot') to switch to it"
+      echo "the running ur-pit was started without a password: run 'ur up' to switch to it"
     fi ;;
-  up|boot|down) need_car; exec "$PIT" "$1" ;;
+  up|boot|down) need_car; exec "$PIT" "$1" ;;   # boot = up (old name)
   status)
-    state=$(docker inspect -f '{{.State.Status}} since {{.State.StartedAt}}' "$C" 2>/dev/null || echo "not running")
+    state=$(docker inspect -f '{{.State.Status}} since {{.State.StartedAt}}, at power-on: {{if eq .HostConfig.RestartPolicy.Name "unless-stopped"}}starts{{else}}does NOT start{{end}}' "$C" 2>/dev/null || echo "not running")
     echo "car:      $CAR"
     echo "ur-pit:   $state"
     if [ -s "$PWFILE" ]; then echo "password: set ($PWFILE)"; else echo "password: NOT set (ur password-reset)"; fi
@@ -35,6 +36,6 @@ case "${1:-help}" in
     mkdir -p "$HOME/.local/bin"; ln -sf "$ROOT/bin/ur" "$HOME/.local/bin/ur"
     echo "installed: ~/.local/bin/ur -> $ROOT/bin/ur"
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "open a new terminal (or log in again) so ~/.local/bin is on PATH";; esac ;;
-  help|-h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "ur: unknown command '$1' (ur help)" >&2; exit 1 ;;
 esac

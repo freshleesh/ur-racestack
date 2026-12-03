@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # unicorn3 on ur-pit v2: the real-car board (web viewer :7600, telemetry :7401) in the car image.
 #   cars/unicorn3/ur_pit.sh password        set the car's password (asked twice; kept in ~/.config/ur-pit/password, 0600)
-#   cars/unicorn3/ur_pit.sh up              start now (sensors/stack wait for a click; bridge autostarts)
-#   cars/unicorn3/ur_pit.sh boot            same, and again at every power-on (restart unless-stopped)
-#   cars/unicorn3/ur_pit.sh down            stop the board and every module, remove the container
+#   cars/unicorn3/ur_pit.sh up              start now and at every power-on (Docker restart unless-stopped);
+#                                           sensors/stack wait for a click in the Control Board, the bridge starts
+#   cars/unicorn3/ur_pit.sh down            stop the board and every module; stays off after a reboot too
+#   (boot = up, kept for old notes)
 # Laptops open http://<car>:7600/ and log in with the password (it never crosses the WiFi: the browser
 # answers a one-time challenge). Without a password file the board refuses commands from other machines.
 # Env: UR_PIT_BIN (folder with ur_pit_board, ur_pit_bridge, ur_pit_adapter built with racestack's
@@ -11,7 +12,8 @@
 #      UR_PIT_PORT (7600), UR_PIT_PASSWORD_FILE (~/.config/ur-pit/password).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-CMD=${1:?password | up | boot | down}
+CMD=${1:?password | up | down}
+[ "$CMD" = boot ] && CMD=up
 C=ur-pit-car
 PWFILE=${UR_PIT_PASSWORD_FILE:-$HOME/.config/ur-pit/password}
 if [ "$CMD" = password ]; then
@@ -35,7 +37,11 @@ BIN=$(realpath "${UR_PIT_BIN:-$HOME/ur-pit/bin}"); WEB=$(realpath "${UR_PIT_WEB:
 STACK=$(cd .. && pwd)                 # contains unicorn-rs/ and unicorn-racing-stack/
 GROUPS_ADD=()
 for g in input dialout; do gid=$(getent group "$g" | cut -d: -f3); [ -n "$gid" ] && GROUPS_ADD+=(--group-add "$gid"); done
-RESTART=(); [ "$CMD" = boot ] && RESTART=(--restart unless-stopped)
+RESTART=(--restart unless-stopped)    # the rule: ur-pit is on whenever the car is, until 'down'
+PORT=${UR_PIT_PORT:-7600}
+other=$(docker ps --format '{{.Names}}' | grep -v "^$C\$" | while read -r n; do
+  docker inspect -f '{{.Config.Cmd}}' "$n" | grep -q "0.0.0.0:$PORT\b" && echo "$n"; done || true)
+[ -z "$other" ] || { echo "port $PORT is used by container '$other' (old board?): stop it first (docker rm -f $other)"; exit 1; }
 CFG=/work/unicorn-rs/cars/unicorn3/ur-pit.yaml
 docker rm -f "$C" >/dev/null 2>&1 || true
 docker run -d --name "$C" "${RESTART[@]}" --init --network host --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp \
@@ -47,6 +53,6 @@ docker run -d --name "$C" "${RESTART[@]}" --init --network host --ipc host --use
   unicorn-car:jazzy bash -c "source /opt/ros/jazzy/setup.bash; source /opt/unicorn_drivers/install/setup.bash
     source ros/.msgs/install/setup.bash
     export AMENT_PREFIX_PATH=/work/unicorn-rs/target/slam-ros/prefix:/work/unicorn-rs/ros/.install:\$AMENT_PREFIX_PATH
-    exec /urpit-bin/ur_pit_board --ros-args -p config:=$CFG -p bind:=0.0.0.0:${UR_PIT_PORT:-7600} -p token:=$TOKEN -p autostart:=true \
+    exec /urpit-bin/ur_pit_board --ros-args -p config:=$CFG -p bind:=0.0.0.0:$PORT -p token:=$TOKEN -p autostart:=true \
       -p state_dir:=/tmp/ur-control-board -p car_name:=$(hostname) -p vars:=ur_pit_bin=/urpit-bin,config=$CFG,token=$TOKEN" >/dev/null
-echo "ur-pit on $(hostname): http://$(hostname).local:${UR_PIT_PORT:-7600}/  (log in with the car's password; bridge :7401)"
+echo "ur-pit on $(hostname): http://$(hostname).local:$PORT/  (log in with the car's password; bridge :7401)"
