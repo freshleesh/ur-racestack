@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
-<!-- Livox Mid-360 -> /livox/lidar (PointCloud2) + /livox/imu, and a 2D slice of it -> /scan (frame livox_frame),
-     shaped like the Hokuyo scan racestack expects (270 deg, 1081 beams). Slice: +-5 cm around the sensor plane. -->
+<!-- Livox Mid-360 -> /livox/lidar (PointCloud2) + /livox/imu. 3D only: /scan comes from the 2D lidar (hokuyo or gl5;
+     the earlier 2D slice of this cloud was a test). Driver: unicorn-racing/livox_ros_driver2 (branch unicorn). -->
 <launch>
   <arg name="config" default="/work/unicorn-rs/cars/unicorn3/sensors/MID360_config.json"/>
   <node pkg="livox_ros_driver2" exec="livox_ros_driver2_node" name="livox_lidar_publisher" output="screen">
@@ -11,19 +11,5 @@
     <param name="output_data_type" value="0"/>
     <param name="frame_id" value="livox_frame"/>
     <param name="user_config_path" value="$(var config)"/>
-  </node>
-  <node pkg="pointcloud_to_laserscan" exec="pointcloud_to_laserscan_node" name="mid360_to_scan" output="screen">
-    <remap from="cloud_in" to="/livox/lidar"/>
-    <remap from="scan" to="/scan"/>
-    <param name="target_frame" value=""/>
-    <param name="min_height" value="-0.05"/>
-    <param name="max_height" value="0.05"/>
-    <param name="angle_min" value="-2.35619449"/>
-    <param name="angle_max" value="2.35619449"/>
-    <param name="angle_increment" value="0.00436332313"/>
-    <param name="scan_time" value="0.1"/>
-    <param name="range_min" value="0.1"/>
-    <param name="range_max" value="30.0"/>
-    <param name="use_inf" value="true"/>
   </node>
 </launch>

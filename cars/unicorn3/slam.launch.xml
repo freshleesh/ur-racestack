@@ -1,5 +1,5 @@
 <?xml version="1.0"?>
-<!-- unicorn3: racestack 2D SLAM on the Mid-360 slice (/scan). One module for both modes:
+<!-- unicorn3: racestack 2D SLAM on the 2D lidar (/scan: Hokuyo or GL-5, the lidar2d slot). One module for both modes:
        mode:=mapping       builds a map (no map needed); /map every 2 s for Pitwall;
                            save with: ros2 service call /slam/write_map std_srvs/srv/Trigger
                            -> <map_output>.pbstream (localize on this) and .pgm/.yaml
