@@ -57,6 +57,19 @@ ur up
 Everything about logins (forgotten password, sessions, what is protected): ur-pit `docs/ACCESS.md`
 ([한국어](https://github.com/unicorn-racing/ur-pit/blob/main/docs/ACCESS.ko.md)).
 
+## Stopping the car: who does what
+
+- **Joystick (primary).** On the real car the drive gate (`crates/unicorn-safety`, fail-closed) passes autodrive
+  commands only while the autodrive button (RB) is held, and stops when the joystick is silent for 0.5 s. Releasing
+  RB is the e-stop while driving: one hand, no network.
+- **ur-pit E-STOP (secondary, for the pit).** Stops the modules that feed the motion topic and sends zeros; needs a
+  login. For stopping the whole stack from the pit, not for reacting while driving.
+- **Bench buttons** (wheels, steering) bypass the gate: they run only while the web button is held (deadman) and need
+  the car stopped; stop the drive gate first and keep the wheels off the ground.
+
+Power-on: ur-pit comes back by itself (checked 2026-12-03: reboot at 12:44:02, board up 16 s later, login and the
+bridge working).
+
 ## 2D SLAM and the map in Pitwall
 
 The **2D SLAM** module (`slam.launch.xml`) builds a map by default (`--var slam_mode=mapping`); Pitwall's RACE map shows
