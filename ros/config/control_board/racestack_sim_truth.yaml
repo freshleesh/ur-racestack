@@ -11,7 +11,7 @@ vars:
   ot_planner: lane_change
 
 layers:
-  - {id: sources,    name: Sources}
+  - {id: low_level, name: Low-level}
   - {id: state,      name: State estimation}
   - {id: perception, name: Detection & prediction}
   - {id: planning,   name: Planning}
@@ -21,7 +21,7 @@ layers:
 modules:
   - id: sim
     name: Simulator
-    layer: sources
+    layer: low_level
     description: Built-in 2D simulator (gym_bridge). Publishes the raw scan, wheel odometry and the true pose; drives the car from /vesc/ackermann_cmd.
     nodes: [bridge, base_link_to_laser]
     launch: [ros2, launch, unicorn_nodes, board_sim.launch.xml, "map:=${map}", "fixes:=${fixes}", "localization:=truth"]
@@ -34,7 +34,7 @@ modules:
 
   - id: traffic
     name: Virtual traffic
-    layer: sources
+    layer: low_level
     description: Opponent car and static obstacles inside the simulator.
     nodes: [opponent_vehicle, opponent_controller, static_obstacle_manager]
     launch: [ros2, launch, unicorn_nodes, board_traffic.launch.xml, "map:=${map}", "fixes:=${fixes}"]
@@ -44,7 +44,7 @@ modules:
 
   - id: scan
     name: Scan pipeline
-    layer: sources
+    layer: low_level
     description: scan_overlay draws the virtual opponent into the raw scan and publishes /scan.
     nodes: [scan_overlay]
     launch: [ros2, launch, unicorn_nodes, board_scan.launch.xml, "map:=${map}", "fixes:=${fixes}"]

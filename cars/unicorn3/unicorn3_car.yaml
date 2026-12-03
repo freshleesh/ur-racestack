@@ -10,7 +10,7 @@ mode: real
 motion_topic: /vesc/ackermann_cmd
 layers:
   - {id: tools, name: Tools, aside: true}
-  - {id: sources, name: Sources}
+  - {id: low_level, name: Low-level}
   - {id: state, name: State estimation}
   - {id: perception, name: Detection & prediction}
   - {id: planning, name: Planning}
@@ -18,7 +18,7 @@ layers:
 modules:
   - id: vesc
     name: VESC
-    layer: sources
+    layer: low_level
     description: VESC driver (/dev/VESC, from the car udev rule), ackermann to VESC, wheel odometry. Needs the main battery.
     nodes: [vesc_driver_node, ackermann_to_vesc_node, vesc_to_odom_node]
     launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/vesc.launch.xml]
@@ -28,7 +28,7 @@ modules:
       - {topic: /vesc/sensors/core, type: vesc_msgs/msg/VescStateStamped, hz: 20}
   - id: imu
     name: IMU (MicroStrain)
-    layer: sources
+    layer: low_level
     description: Lord MicroStrain by /dev/serial/by-id (USB powered).
     nodes: [microstrain_inertial_driver]
     launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/imu.launch.xml]
@@ -37,7 +37,7 @@ modules:
       - {topic: /imu/data, type: sensor_msgs/msg/Imu, hz: 100}
   - id: mid360
     name: Mid-360 + 2D slice
-    layer: sources
+    layer: low_level
     description: Livox Mid-360 (192.168.1.197 on the wired link) and pointcloud_to_laserscan -> /scan (+-5 cm slice, 270 deg, 1081 beams). Needs the sensor battery.
     nodes: [livox_lidar_publisher, mid360_to_scan]
     launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/mid360.launch.xml]
@@ -47,7 +47,7 @@ modules:
       - {topic: /scan, type: sensor_msgs/msg/LaserScan, hz: 10}
   - id: tf
     name: Static TF
-    layer: sources
+    layer: low_level
     description: base_link to laser, livox_frame (not measured yet), VESC IMU, IMU.
     nodes: [tf_laser, tf_livox, tf_vesc_imu_rot, tf_vesc_imu, tf_imu]
     launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/tf.launch.xml]
@@ -55,7 +55,7 @@ modules:
       - {topic: /tf_static, type: tf2_msgs/msg/TFMessage, latched: true}
   - id: joy
     name: Gamepad (Xbox)
-    layer: sources
+    layer: low_level
     description: joy_node on the Xbox wireless gamepad (xone dongle). Switch the pad on with its Xbox button; joy_node picks it up when it connects.
     nodes: [joy_node]
     launch: [ros2, run, joy, joy_node, --ros-args, -p, "autorepeat_rate:=20.0"]
