@@ -14,6 +14,7 @@ Since 2026-12-03 the car runs **ur-pit v2** (`ur_pit.sh`, `ur-pit.yaml`) on :760
 | `sensors/` | one launch file per sensor; `MID360_config.json` (car 192.168.1.2, lidar 192.168.1.197, wired) |
 | `cyclonedds-local.xml` | DDS on loopback only: ROS traffic never reaches the WiFi |
 | `odom_relay.py` | bench only: `/vesc/odom` as the pose until the car has a map |
+| `cameras/` | ZED 2 and OAK-D Pro publishers and recorder (`cams.sh`), not in `ur-pit.yaml` yet |
 
 Hardware facts and open points:
 
