@@ -53,7 +53,7 @@ fn main() {
         serde_json::from_slice(&std::fs::read(fixtures.join(n)).unwrap()).unwrap()
     };
     let wp = GlobalWaypoints::load(
-        root.join("../unicorn-racing-stack/stack_master/maps/f/global_waypoints.json"),
+        root.join("stack/stack_master/maps/f/global_waypoints.json"),
     )
     .unwrap();
 

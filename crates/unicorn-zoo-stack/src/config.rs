@@ -63,7 +63,7 @@ mod ot_planner_serde {
 impl Default for UnicornParams {
     fn default() -> Self {
         Self {
-            stack_root: PathBuf::from("../unicorn-racing-stack"),
+            stack_root: PathBuf::from("stack"),
             fixes_spec: "none".into(),
             fixes: Vec::new(),
             ot_planner: OtPlanner::LaneChange,

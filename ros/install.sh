@@ -18,9 +18,9 @@ cp -r config "$PREFIX/share/unicorn_nodes/config"
 cat > "$PREFIX/share/unicorn_nodes/package.xml" <<'XML'
 <package format="3"><name>unicorn_nodes</name><version>0.1.0</version><description>Rust nodes</description><maintainer email="none@none.invalid">none</maintainer><license>MIT</license></package>
 XML
-cp -r /work/unicorn-racing-stack/stack_master "$PREFIX/share/stack_master"
+cp -r /work/unicorn-rs/stack/stack_master "$PREFIX/share/stack_master"
 mkdir -p "$PREFIX/share/state_machine"
-cp -r /work/unicorn-racing-stack/state_machine/config "$PREFIX/share/state_machine/config"
+cp -r /work/unicorn-rs/stack/state_machine/config "$PREFIX/share/state_machine/config"
 for pkg in unicorn_nodes stack_master state_machine; do
   touch "$PREFIX/share/ament_index/resource_index/packages/$pkg"
 done

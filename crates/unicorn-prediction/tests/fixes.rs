@@ -15,7 +15,7 @@ fn root() -> PathBuf {
 
 fn wpnts() -> Vec<Wpnt> {
     GlobalWaypoints::load(
-        root().join("../unicorn-racing-stack/stack_master/maps/f/global_waypoints.json"),
+        root().join("stack/stack_master/maps/f/global_waypoints.json"),
     )
     .unwrap()
     .iqp

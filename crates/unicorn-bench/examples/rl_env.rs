@@ -131,7 +131,7 @@ fn main() {
                     n,
                     SpeedProfile::default(),
                 ),
-                None => load_stack("../unicorn-racing-stack".as_ref(), t),
+                None => load_stack("stack".as_ref(), t),
             }
             .unwrap_or_else(|e| panic!("{t}: {e}"))
         })

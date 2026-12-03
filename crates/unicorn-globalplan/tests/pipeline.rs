@@ -25,7 +25,7 @@ fn root() -> PathBuf {
 }
 
 fn stack() -> PathBuf {
-    root().join("../unicorn-racing-stack")
+    root().join("stack")
 }
 
 fn params(map: &str, map_dir: &Path, reverse: bool) -> PlannerParams {

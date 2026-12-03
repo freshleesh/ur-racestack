@@ -57,7 +57,7 @@ pub fn workspace() -> PathBuf {
 }
 
 pub fn map_dir() -> PathBuf {
-    workspace().join("../unicorn-racing-stack/stack_master/maps/f")
+    workspace().join("stack/stack_master/maps/f")
 }
 
 pub fn raceline() -> Vec<Wpnt> {

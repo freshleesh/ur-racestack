@@ -25,7 +25,7 @@ fn parse_seeds(v: &str) -> Vec<u64> {
 }
 
 fn main() -> ExitCode {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack");
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack");
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--list") {
         println!("{}", SCENARIOS.join("\n"));

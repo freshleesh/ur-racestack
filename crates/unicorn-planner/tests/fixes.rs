@@ -16,7 +16,7 @@ const SCALE: f64 = 0.8;
 
 fn map_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../unicorn-racing-stack/stack_master/maps/f")
+        .join("../../stack/stack_master/maps/f")
 }
 
 fn raceline() -> Vec<Wpnt> {

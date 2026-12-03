@@ -11,7 +11,7 @@ use unicorn_perception::detect::{Detect, DetectParams, Transform};
 use unicorn_perception::tracking::{normalize_s, StaticDynamic, TrackerParams};
 use unicorn_perception::GridFilter;
 
-const YAML: &str = "../../../unicorn-racing-stack/stack_master/config/opponent_tracker_params.yaml";
+const YAML: &str = "../../stack/stack_master/config/opponent_tracker_params.yaml";
 const ASSOCIATION_M: f64 = 1.0;
 
 fn yaml_path() -> std::path::PathBuf {

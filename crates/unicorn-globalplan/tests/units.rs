@@ -649,7 +649,7 @@ fn teaching_helpers_match() {
 fn teaching_extractor_matches() {
     let u = units();
     let c = &u["teaching_extract"];
-    let map = root().join("../unicorn-racing-stack/stack_master/maps/f/f.png");
+    let map = root().join("stack/stack_master/maps/f/f.png");
     let img = Gray::read_flipped(&map).unwrap();
     let origin = [f(&c["origin"][0]), f(&c["origin"][1])];
     let out = teaching::extract(&img, f(&c["resolution"]), origin, 0.65, false).unwrap();

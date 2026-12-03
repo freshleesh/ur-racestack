@@ -14,7 +14,7 @@ use unicorn_zoo::DriverSpec;
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let spec = DriverSpec::parse(&a[1]).expect("driver spec");
-    let track = load_stack("../unicorn-racing-stack".as_ref(), &a[2]).expect("track");
+    let track = load_stack("stack".as_ref(), &a[2]).expect("track");
     let seeds: u64 = a[3].parse().expect("seeds");
     let extra = a.get(4).cloned().unwrap_or_default();
     println!("| scan rate | tracked ticks | median vs/v | bias [m/s] | RMS error [m/s] |");

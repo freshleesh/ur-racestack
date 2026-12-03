@@ -22,7 +22,7 @@ fn follows_the_python_trajectory() {
     let last_k = trace.last().unwrap()["k"].as_u64().unwrap() as f64;
 
     let (_, ours) = run(&Options {
-        stack_root: manifest.join("../../../unicorn-racing-stack"),
+        stack_root: manifest.join("../../stack"),
         map: golden["map"].as_str().unwrap().into(),
         duration: (last_k + 1.0) * 0.0125,
         speed_scale: golden["speed_scale"].as_f64().unwrap(),

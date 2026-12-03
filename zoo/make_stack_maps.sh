@@ -10,7 +10,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/.."
 src="$here/cache/f1tenth_racetracks"
 dst="$here/cache/stack_maps"
-stack="${STACK_ROOT:-$root/../unicorn-racing-stack}"
+stack="${STACK_ROOT:-$root/stack}"
 bin="$root/target/unicorn-zoo/release/unicorn-globalplan"
 for name in "$@"; do
   case "$name" in *[!A-Za-z0-9_-]*) echo "bad name $name" >&2; exit 2 ;; esac

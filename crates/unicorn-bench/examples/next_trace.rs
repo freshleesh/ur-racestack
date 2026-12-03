@@ -24,7 +24,7 @@ fn main() {
     } else if let Some(n) = t.strip_prefix("gen:") {
         load_stack_dir(&std::path::Path::new("zoo/cache/stack_maps").join(n), n)
     } else {
-        load_stack("../unicorn-racing-stack".as_ref(), t)
+        load_stack("stack".as_ref(), t)
     }
     .unwrap_or_else(|e| panic!("{e}"));
     let spec = DriverSpec::parse(&a[2]).unwrap_or_else(|e| panic!("{e}"));

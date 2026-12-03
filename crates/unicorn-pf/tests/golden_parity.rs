@@ -17,7 +17,7 @@ fn project() -> PathBuf {
         .unwrap()
 }
 fn stack() -> PathBuf {
-    project().join("../unicorn-racing-stack")
+    project().join("stack")
 }
 fn map_yaml() -> PathBuf {
     stack().join("stack_master/maps/f/f.yaml")

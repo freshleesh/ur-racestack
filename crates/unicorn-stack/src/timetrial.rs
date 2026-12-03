@@ -37,7 +37,7 @@ pub enum RunError {
 
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// Path of the `unicorn-racing-stack` checkout.
+    /// Folder with the stack data (maps, config): `stack/` of this repository.
     pub stack_root: PathBuf,
     pub map: String,
     pub duration: f64,

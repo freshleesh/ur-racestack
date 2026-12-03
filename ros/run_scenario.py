@@ -181,7 +181,7 @@ def main():
     opp_pose = [None]
     opp_drive_pub = n.create_publisher(AckermannDriveStamped, a.opp_drive_topic, 10)
     n.create_subscription(Odometry, a.opp_odom_topic, lambda m: opp_pose.__setitem__(0, m), 10)
-    wp_all = json.load(open("/work/unicorn-racing-stack/stack_master/maps/f/global_waypoints.json"))["global_traj_wpnts_iqp"]["wpnts"]
+    wp_all = json.load(open("/work/unicorn-rs/stack/stack_master/maps/f/global_waypoints.json"))["global_traj_wpnts_iqp"]["wpnts"]
     mode_pub = n.create_publisher(StdString, "/sim/opp_mode", 10)
     delta_pub = n.create_publisher(Float32, "/sim/opp_speed_delta", 10)
 
@@ -189,7 +189,7 @@ def main():
         rclpy.spin_once(n, timeout_sec=0.05)
     ready = dict(rec)
     if a.spawn_s is not None:
-        wp = json.load(open("/work/unicorn-racing-stack/stack_master/maps/f/global_waypoints.json"))
+        wp = json.load(open("/work/unicorn-rs/stack/stack_master/maps/f/global_waypoints.json"))
         w = min(wp["global_traj_wpnts_iqp"]["wpnts"], key=lambda w: abs(w["s_m"] - a.spawn_s))
         g = PoseStamped()
         g.header.frame_id = "map"

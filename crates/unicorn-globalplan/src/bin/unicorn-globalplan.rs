@@ -8,7 +8,7 @@ use unicorn_globalplan::{GlobalPlanner, PlannerParams};
 const USAGE: &str = "\
 usage: unicorn-globalplan --stack-root DIR --map NAME --output FILE [options]
 
-  --stack-root DIR   unicorn-racing-stack checkout (maps and config are read from it)
+  --stack-root DIR   stack data folder (maps and config; default stack/ of this repository)
   --map NAME         map folder in stack_master/maps
   --output FILE      where to write global_waypoints.json. Required: the map's own file is never
                      overwritten unless you name it here

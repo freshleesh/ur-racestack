@@ -6,7 +6,7 @@ use unicorn_stack::timetrial::{run, Options};
 
 fn main() -> ExitCode {
     let mut opts = Options {
-        stack_root: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack"),
+        stack_root: PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack"),
         map: "f".into(),
         duration: 45.0,
         speed_scale: 1.0,

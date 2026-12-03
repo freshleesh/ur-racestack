@@ -6,7 +6,7 @@ use unicorn_control::l1::{ControlInput, L1Controller, L1Params, LocalWaypoint, S
 use unicorn_core::FrenetConverter;
 
 fn params() -> L1Params {
-    let yaml = include_str!("../../../../unicorn-racing-stack/stack_master/config/controller.yaml");
+    let yaml = include_str!("../../../stack/stack_master/config/controller.yaml");
     L1Params::from_ros_yaml(yaml).expect("shipped yaml")
 }
 

@@ -15,7 +15,7 @@ fn pct(mut v: Vec<f64>, q: f64) -> f64 {
 }
 
 fn main() {
-    let stack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack");
+    let stack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack");
     let yaml = stack.join("stack_master/maps/f/f.yaml");
     let w = GlobalWaypoints::load(stack.join("stack_master/maps/f/global_waypoints.json"))
         .unwrap()

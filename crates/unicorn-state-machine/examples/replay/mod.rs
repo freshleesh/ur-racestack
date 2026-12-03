@@ -11,7 +11,7 @@ use unicorn_core::Wpnt;
 use unicorn_state_machine::*;
 
 pub fn stack_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack")
 }
 
 pub fn fixtures_dir() -> PathBuf {

@@ -46,7 +46,7 @@ fn arg(args: &[String], name: &str) -> Option<String> {
 }
 
 fn stack_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack")
 }
 
 struct Drive {

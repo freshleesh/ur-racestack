@@ -82,7 +82,7 @@ if [ "$PITWALL" = 1 ] && [ ! -x "$PITWALL_BIN" ]; then
   (cd pitwall && CARGO_TARGET_DIR=../target/unicorn-zoo ~/.cargo/bin/cargo build --release -p ur-pitwall)
 fi
 
-RVIZ_CFG=/work/unicorn-racing-stack/stack_master/config/pitwall.rviz
+RVIZ_CFG=/work/unicorn-rs/stack/stack_master/config/pitwall.rviz
 APP_PID=""
 cleanup() {
   [ -n "$APP_PID" ] && kill "$APP_PID" 2>/dev/null || true
