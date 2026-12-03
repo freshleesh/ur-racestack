@@ -16,7 +16,7 @@ Each number says whether it was **measured** (with where) or **estimated** (with
 | **A timer-driven node on the path** | 0 to one period, half a period on average | **estimated** from the code (§2) |
 | A heavy computation inside a callback (SLAM graph) | 0.5-1.4 s → ≤ 10 ms on a worker thread | measured: agent kit `skills/latency-budget` (fixed) |
 | `ros2 bag record` of 16 topics in the full SLAM stack | 230-270 scans per run > 50 ms late (p99 80-113 ms), none without it | measured: `docs/slam/RESULTS.md` §8.11 |
-| **Livox Mid-360 2D slice: stamped at the start of its 100 ms frame** | the scan is **~102 ms** old when SLAM sees it | measured: agent kit `skills/latency-budget` |
+| Livox Mid-360 2D slice (an early test only; **the car will use a 2D lidar**): stamped at the start of its 100 ms frame | the scan is ~102 ms old when SLAM sees it | measured: agent kit `skills/latency-budget` |
 | Hokuyo header stamps | 28.18 ms late (uncorrected: localization error × 2) | measured: `docs/slam/REAL_CAR.md` |
 | Command → wheel (VESC) | first motion 24-64 ms, 10-90 % rise 60-80 ms | measured on unicorn3: agent kit `skills/bench-test-safety` |
 | Whole loop, identified from driving logs | 40-80 ms actuation delay | measured: `docs/next/RESULTS.md` |
@@ -25,8 +25,8 @@ Each number says whether it was **measured** (with where) or **estimated** (with
 
 **Why it matters:** in the simulator, added actuation delay cut the completed runs of `next` (time trial, delay
 estimator off, 60 runs each): 0 ms 60/60, 40 ms 57/60, 60 ms 50/60, 80 ms 33/60; with an opponent, 40 ms already
-went from 60/60 to 49/60 (`docs/next/RESULTS.md`, round 4 delay A/B, measured). **What dominates:** the sensor frame (~100 ms for the Livox slice) and the actuator
-(24-80 ms) are physics and drivers; of what the software adds, the timers below are the largest part, not ROS.
+went from 60/60 to 49/60 (`docs/next/RESULTS.md`, round 4 delay A/B, measured). **What dominates:** the sensor (a 2D lidar at 40 Hz: 25 ms per turn, plus its stamp offset, 28.18 ms for the Hokuyo)
+and the actuator (24-80 ms) are physics and drivers; of what the software adds, the timers below are the largest part, not ROS.
 
 ## 2. The driving path today: two paths
 
