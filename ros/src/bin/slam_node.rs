@@ -681,6 +681,22 @@ fn main() -> NodeResult {
     };
     let (map_tx, map_rx) = mpsc::channel();
     let map_pub = node.create_publisher::<OccupancyGrid>("/map", unicorn_nodes::latched_qos())?;
+    // Localization: publish the map once (latched) so viewers (ur-pit, RViz) show it. A .pbstream written by
+    // /slam/write_map has its global grid beside it as <stem>.yaml; a ROS map .yaml is shown as it is.
+    if !mapping {
+        let p = std::path::Path::new(&map_path);
+        let shown = if p.extension().is_some_and(|e| e == "yaml") { Some(p.to_path_buf()) } else { Some(p.with_extension("yaml")).filter(|y| y.is_file()) };
+        match shown.map(|y| (FrozenMap::load(&y, options.local.submaps.resolution), y)) {
+            Some((Ok(m), y)) => {
+                if let Some((_, s)) = m.submaps.first() {
+                    let _ = map_pub.publish(&occupancy_msg(&OccupancyImage::from_grid(&s.grid)));
+                    r2r::log_info!(&logger, "published {} on /map", y.display());
+                }
+            }
+            Some((Err(e), y)) => r2r::log_warn!(&logger, "{}: {e}; /map not published", y.display()),
+            None => r2r::log_info!(&logger, "no <stem>.yaml beside {map_path}; /map not published"),
+        }
+    }
     let pending_initial = y
         .get("initial_pose")
         .and_then(|v| v.as_sequence())
