@@ -1,3 +1,8 @@
+# REPLAY ONLY for recordings made before the driver corrected the Hokuyo stamps (before 2026-12-03, e.g. the
+# 2026-11-11 runs): scan_time_offset below adds the -28.18 ms correction. Since 2026-12-03 urg_node corrects the
+# stamps itself (cars/unicorn3/sensors/hokuyo.launch.xml: default_user_latency -0.02818). On the car, or on a
+# recording made since then, this file corrects twice; the car uses cars/unicorn3/slam.launch.xml, not this file.
+#
 # unicorn-slam slam_node on the real car (SRX_R_1), proposed from the offline evaluation on the
 # real recordings of 2026-11-11 (38 runs, GLIM ground truth):
 #   $UR_RESULTS/2026-11-14-real-car-config/ (run.md)
