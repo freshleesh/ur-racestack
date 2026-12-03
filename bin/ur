@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# ur: short commands for a racestack car running ur-pit. The car is picked by hostname
+# (cars/<hostname>/ur_pit.sh; override with UR_CAR=name).
+#
+#   ur password-reset   set or change the car's password (asked twice). Applies at once, no restart;
+#                       everyone logged in is logged out.
+#   ur up | boot | down start now | start now and at every power-on | stop everything
+#   ur status           running or not, password set or not, the address to open
+#   ur logs             follow the board's log (Ctrl-C to leave)
+#   ur install          put `ur` on this user's PATH (~/.local/bin/ur)
+# From a laptop: ssh -t <user>@<car> .local/bin/ur password-reset
+set -euo pipefail
+ROOT=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+CAR=${UR_CAR:-$(hostname)}
+PIT="$ROOT/cars/$CAR/ur_pit.sh"
+PWFILE=${UR_PIT_PASSWORD_FILE:-$HOME/.config/ur-pit/password}
+C=ur-pit-car
+need_car() { [ -x "$PIT" ] || { echo "ur: no car profile for '$CAR' ($PIT); set UR_CAR=<name>" >&2; exit 1; }; }
+case "${1:-help}" in
+  password-reset|password)
+    need_car; "$PIT" password
+    # A board started before there was a password does not ask for one yet.
+    if docker inspect "$C" >/dev/null 2>&1 && ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$C" | grep -q '^UR_PIT_PASSWORD_FILE='; then
+      echo "the running ur-pit was started without a password: run 'ur up' (or 'ur boot') to switch to it"
+    fi ;;
+  up|boot|down) need_car; exec "$PIT" "$1" ;;
+  status)
+    state=$(docker inspect -f '{{.State.Status}} since {{.State.StartedAt}}' "$C" 2>/dev/null || echo "not running")
+    echo "car:      $CAR"
+    echo "ur-pit:   $state"
+    if [ -s "$PWFILE" ]; then echo "password: set ($PWFILE)"; else echo "password: NOT set (ur password-reset)"; fi
+    echo "open:     http://$CAR.local:${UR_PIT_PORT:-7600}/   or   http://$(hostname -I | awk '{print $1}'):${UR_PIT_PORT:-7600}/" ;;
+  logs) exec docker logs -f --tail 50 "$C" ;;
+  install)
+    mkdir -p "$HOME/.local/bin"; ln -sf "$ROOT/bin/ur" "$HOME/.local/bin/ur"
+    echo "installed: ~/.local/bin/ur -> $ROOT/bin/ur"
+    case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "open a new terminal (or log in again) so ~/.local/bin is on PATH";; esac ;;
+  help|-h|--help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "ur: unknown command '$1' (ur help)" >&2; exit 1 ;;
+esac

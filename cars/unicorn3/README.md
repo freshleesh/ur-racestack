@@ -24,12 +24,13 @@ Hardware facts and open points:
 ## ur-pit v2 and the car's password
 
 ```bash
-cars/unicorn3/ur_pit.sh password   # set or change it (asked twice); applies at once, everyone is logged out
-cars/unicorn3/ur_pit.sh up         # board :7600, bridge :7401; laptops open http://unicorn3.local:7600/ and log in
-cars/unicorn3/ur_pit.sh down
+bin/ur install       # once: puts `ur` on the PATH (~/.local/bin/ur)
+ur password-reset    # set or change it (asked twice); applies at once, everyone is logged out
+ur up                # board :7600, bridge :7401; laptops open http://unicorn3.local:7600/ and log in
+ur status | logs | down
 ```
 
-From a laptop: `ssh -t unicorn3@<car-ip> 'cd ~/ur-board-test/unicorn-rs && cars/unicorn3/ur_pit.sh password'`.
+From a laptop: `ssh -t unicorn3@<car-ip> .local/bin/ur password-reset`. (`ur` runs `cars/<hostname>/ur_pit.sh`.)
 Everything about logins (forgotten password, sessions, what is protected): ur-pit `docs/ACCESS.md`
 ([한국어](https://github.com/unicorn-racing/ur-pit/blob/main/docs/ACCESS.ko.md)).
 
