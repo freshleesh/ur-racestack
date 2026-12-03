@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use unicorn_nodes::{convert, params_to_yaml, sensor_qos, spin, stamp_from, NodeResult};
-use unicorn_safety::{AutoEngage, DriveGate, GateParams, JoySource, Mode};
+use unicorn_safety::{AutoEngage, DriveGate, GateParams, JoySource, Mode, SensorCheck};
 
 fn build_params(y: &serde_yaml::Value) -> Result<GateParams, String> {
     let sim = y
@@ -68,6 +68,20 @@ fn build_params(y: &serde_yaml::Value) -> Result<GateParams, String> {
     {
         p.ttc_threshold = Some(f("estop_ttc_threshold").unwrap_or(0.35));
     }
+    match y
+        .get("auto_sensor_check")
+        .and_then(serde_yaml::Value::as_str)
+    {
+        None => {}
+        Some("off") => p.auto_sensors = SensorCheck::Off,
+        Some("odom") => p.auto_sensors = SensorCheck::Odom,
+        Some("odom_scan") => p.auto_sensors = SensorCheck::OdomAndScan,
+        Some(other) => {
+            return Err(format!(
+                "unknown auto_sensor_check '{other}' (off | odom | odom_scan)"
+            ))
+        }
+    }
     match y.get("auto_engage").and_then(serde_yaml::Value::as_str) {
         None => {}
         Some("hold") => p.engage = AutoEngage::Hold,
@@ -84,6 +98,7 @@ fn main() -> NodeResult {
     let y = params_to_yaml(&node);
     let params = build_params(&y)?;
     let use_estop = params.ttc_threshold.is_some();
+    let needs_sensors = use_estop || params.auto_sensors != SensorCheck::Off;
     let topic = |key: &str, default: &str| {
         y.get(key)
             .and_then(serde_yaml::Value::as_str)
@@ -99,7 +114,7 @@ fn main() -> NodeResult {
     }
 
     let logger = node.logger().to_owned();
-    r2r::log_info!(&logger, "drive_gate: {:?}, starting stopped; caps: autodrive {} m/s, gamepad {} m/s, steering {} rad", params.engage, params.max_auto_speed, params.joy_max_speed, params.max_steering);
+    r2r::log_info!(&logger, "drive_gate: {:?}, starting stopped; caps: autodrive {} m/s, gamepad {} m/s, steering {} rad; autodrive needs fresh {:?} (< {} s)", params.engage, params.max_auto_speed, params.joy_max_speed, params.max_steering, params.auto_sensors, params.sensor_timeout);
     let gate = Rc::new(RefCell::new(DriveGate::new(params)?));
     if y.get("use_keyboard")
         .and_then(serde_yaml::Value::as_bool)
@@ -160,7 +175,7 @@ fn main() -> NodeResult {
         }
     })?;
 
-    if use_estop {
+    if needs_sensors {
         let mut sub = node.subscribe::<LaserScan>(&topic("scan_topic", "/scan"), sensor_qos())?;
         let g = gate.clone();
         spawner.spawn_local(async move {

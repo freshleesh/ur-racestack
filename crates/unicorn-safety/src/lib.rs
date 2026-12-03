@@ -7,7 +7,8 @@
 //! - Every output is finite and within limits; a non-finite input stops the car.
 //! - Timeouts use the time a message was received, on a clock the caller supplies, so a wrong
 //!   or future stamp cannot keep a command alive.
-//! - With the time-to-collision stop enabled, missing or stale sensors stop the car.
+//! - Autodrive stops when localization or the scan goes stale ([`SensorCheck`]), with or without
+//!   the time-to-collision stop; with that stop enabled, missing or stale sensors stop any mode.
 //!
 //! The state is decided from scratch in each [`DriveGate::step`], so no input can latch motion
 //! except the explicit simulator-only [`AutoEngage::Latch`] mode.
@@ -24,6 +25,17 @@ pub enum AutoEngage {
     /// A press selects autodrive until a human press replaces it, as `simple_mux` does. Only
     /// allowed in simulation, where launch and the pitwall panel rely on it.
     Latch,
+}
+
+/// Inputs that must be fresh (younger than `sensor_timeout`) for autodrive. Manual driving does
+/// not need them: the driver sees the car.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SensorCheck {
+    Off,
+    /// Localization odometry (`/car_state/odom`).
+    Odom,
+    /// Localization odometry and the scan.
+    OdomAndScan,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +56,8 @@ pub struct GateParams {
     pub max_steering: f64,
     /// `None` disables the time-to-collision stop.
     pub ttc_threshold: Option<f64>,
+    /// What autodrive needs fresh, independent of `ttc_threshold`.
+    pub auto_sensors: SensorCheck,
     pub sensor_timeout: f64,
 }
 
@@ -66,6 +80,7 @@ impl GateParams {
             max_auto_speed: 10.0,
             max_steering: 0.53,
             ttc_threshold: None,
+            auto_sensors: SensorCheck::OdomAndScan,
             sensor_timeout: 0.2,
         }
     }
@@ -74,6 +89,8 @@ impl GateParams {
         Self {
             engage: AutoEngage::Latch,
             max_auto_speed: 20.0,
+            // Simulator launches may run without localization (ground-truth odometry).
+            auto_sensors: SensorCheck::Off,
             ..Self::real_car()
         }
     }
@@ -116,7 +133,8 @@ pub enum StopReason {
     BadAutoCommand,
     /// The time-to-collision stop fired.
     TimeToCollision,
-    /// The time-to-collision stop is on but scan or odometry is missing or stale.
+    /// Autodrive (see [`SensorCheck`]) or the time-to-collision stop needs odometry or the scan,
+    /// and it is missing or stale.
     SensorsStale,
 }
 
@@ -187,9 +205,11 @@ impl DriveGate {
             if !(t.is_finite() && t > 0.0) {
                 return Err(GateConfigError::BadLimit("ttc_threshold"));
             }
-            if !(params.sensor_timeout.is_finite() && params.sensor_timeout > 0.0) {
-                return Err(GateConfigError::BadLimit("sensor_timeout"));
-            }
+        }
+        if (params.ttc_threshold.is_some() || params.auto_sensors != SensorCheck::Off)
+            && !(params.sensor_timeout.is_finite() && params.sensor_timeout > 0.0)
+        {
+            return Err(GateConfigError::BadLimit("sensor_timeout"));
         }
         Ok(Self {
             estop: params.ttc_threshold.map(EStop::new),
@@ -268,6 +288,9 @@ impl DriveGate {
     /// Decides this tick's command from current inputs only.
     pub fn step(&mut self, now: f64) -> GateOutput {
         let out = self.select(now);
+        if out.mode == Mode::Autonomous && !self.auto_sensors_fresh(now) {
+            return GateOutput::stopped(StopReason::SensorsStale);
+        }
         if out.mode == Mode::Stopped || self.estop.is_none() {
             return out;
         }
@@ -324,6 +347,21 @@ impl DriveGate {
             reason: None,
             speed: speed.clamp(-p.max_auto_speed, p.max_auto_speed),
             steering: steering.clamp(-p.max_steering, p.max_steering),
+        }
+    }
+
+    fn auto_sensors_fresh(&self, now: f64) -> bool {
+        let timeout = self.params.sensor_timeout;
+        let odom = || self.odom.is_some_and(|(t, _)| self.fresh(t, now, timeout));
+        let scan = || {
+            self.scan
+                .as_ref()
+                .is_some_and(|(t, _)| self.fresh(*t, now, timeout))
+        };
+        match self.params.auto_sensors {
+            SensorCheck::Off => true,
+            SensorCheck::Odom => odom(),
+            SensorCheck::OdomAndScan => odom() && scan(),
         }
     }
 

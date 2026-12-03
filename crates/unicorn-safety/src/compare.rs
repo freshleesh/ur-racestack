@@ -1,7 +1,7 @@
 //! Runs the original mux and the gate through the same input timelines. Used by the
 //! `safety_compare` binary and the tests, so the recorded table and the checks cannot diverge.
 
-use crate::{DriveGate, GateParams, JoySource, Mode};
+use crate::{DriveGate, GateParams, JoySource, Mode, SensorCheck};
 use unicorn_core::msgs::{LaserScan, Odom};
 use unicorn_tools::stack_master::simple_mux::{
     DriveStamped, JoyInput, MuxFlavor, SimpleMux, SimpleMuxParams,
@@ -313,6 +313,9 @@ pub fn run_original(s: &Scenario) -> Outcome {
 
 pub fn run_gate(s: &Scenario) -> Outcome {
     let mut params = GateParams::real_car();
+    // The scenarios compare against `simple_mux`, which has no such check, and most feed no
+    // sensors; the check has its own tests (tests/gate.rs).
+    params.auto_sensors = SensorCheck::Off;
     if s.use_estop {
         params.ttc_threshold = Some(0.35);
     }

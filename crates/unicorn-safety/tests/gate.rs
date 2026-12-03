@@ -1,6 +1,7 @@
+use unicorn_core::msgs::LaserScan;
 use unicorn_safety::compare::{run_gate, run_original, Outcome, SCENARIOS};
 use unicorn_safety::{
-    AutoEngage, DriveGate, GateConfigError, GateParams, JoySource, Mode, StopReason,
+    AutoEngage, DriveGate, GateConfigError, GateParams, JoySource, Mode, SensorCheck, StopReason,
 };
 
 fn outcome(name: &str) -> (Outcome, Outcome) {
@@ -125,7 +126,14 @@ fn gate() -> DriveGate {
     DriveGate::new(GateParams::real_car()).unwrap()
 }
 
+/// Localization and scan arriving now, as the real car's default check needs for autodrive.
+fn sensors(g: &mut DriveGate, t: f64) {
+    g.on_odom(t, 3.0);
+    g.on_scan(t, LaserScan::default());
+}
+
 const HOLD: [i32; 6] = [0, 0, 0, 0, 0, 1];
+const HUMAN: [i32; 6] = [0, 0, 0, 0, 1, 0];
 const AXES: [f64; 4] = [0.0; 4];
 
 #[test]
@@ -147,6 +155,7 @@ fn clock_going_backwards_stops() {
     let mut g = gate();
     g.on_joy(5.0, JoySource::Pad, &AXES, &HOLD);
     g.on_auto_cmd(5.0, 3.0, 0.0);
+    sensors(&mut g, 5.0);
     assert_eq!(g.step(5.0).mode, Mode::Autonomous);
     assert_eq!(g.step(4.0).mode, Mode::Stopped);
 }
@@ -158,6 +167,7 @@ fn inactive_source_is_ignored_and_switching_disengages() {
     g.on_auto_cmd(0.0, 3.0, 0.0);
     assert_eq!(g.step(0.0).mode, Mode::Stopped);
     g.on_joy(0.0, JoySource::Pad, &AXES, &HOLD);
+    sensors(&mut g, 0.0);
     assert_eq!(g.step(0.0).mode, Mode::Autonomous);
     g.set_use_keyboard(true);
     assert_eq!(g.step(0.0).mode, Mode::Stopped);
@@ -209,4 +219,103 @@ fn bad_limits_are_rejected() {
             GateConfigError::BadLimit(field)
         );
     }
+}
+
+/// Runs autodrive at 50 Hz with every input live until `cut`, then stops feeding what `lose`
+/// drops. Returns the first time after `cut` the gate stopped, and why.
+fn time_to_stop_after_loss(
+    p: GateParams,
+    lose_odom: bool,
+    lose_scan: bool,
+) -> Option<(f64, StopReason)> {
+    let cut = 1.0;
+    let mut g = DriveGate::new(p).unwrap();
+    for k in 0..150 {
+        let t = k as f64 * 0.02;
+        g.on_joy(t, JoySource::Pad, &AXES, &HOLD);
+        g.on_auto_cmd(t, 3.0, 0.0);
+        if t < cut || !lose_odom {
+            g.on_odom(t, 3.0);
+        }
+        if t < cut || !lose_scan {
+            g.on_scan(t, LaserScan::default());
+        }
+        let out = g.step(t);
+        if t < cut {
+            assert_eq!(out.mode, Mode::Autonomous, "t={t}");
+        } else if out.mode == Mode::Stopped {
+            assert_eq!(out.speed, 0.0);
+            return Some((t - cut, out.reason.unwrap()));
+        }
+    }
+    None
+}
+
+#[test]
+fn localization_lost_stops_autodrive_within_the_timeout() {
+    let p = GateParams::real_car();
+    assert_eq!(
+        p.ttc_threshold, None,
+        "the check must not depend on the TTC stop"
+    );
+    let (t, reason) = time_to_stop_after_loss(p, true, false).expect("must stop");
+    assert_eq!(reason, StopReason::SensorsStale);
+    assert!(t <= 0.2, "{t}");
+}
+
+#[test]
+fn scan_lost_stops_autodrive_unless_only_odometry_is_checked() {
+    let (t, reason) =
+        time_to_stop_after_loss(GateParams::real_car(), false, true).expect("must stop");
+    assert_eq!(reason, StopReason::SensorsStale);
+    assert!(t <= 0.2, "{t}");
+    let mut p = GateParams::real_car();
+    p.auto_sensors = SensorCheck::Odom;
+    assert_eq!(time_to_stop_after_loss(p.clone(), false, true), None);
+    p.auto_sensors = SensorCheck::Off;
+    assert_eq!(time_to_stop_after_loss(p, true, true), None);
+}
+
+#[test]
+fn autodrive_never_starts_without_localization() {
+    let mut g = gate();
+    g.on_joy(0.0, JoySource::Pad, &AXES, &HOLD);
+    g.on_auto_cmd(0.0, 3.0, 0.0);
+    assert_eq!(g.step(0.0).reason, Some(StopReason::SensorsStale));
+    g.on_scan(0.0, LaserScan::default());
+    assert_eq!(g.step(0.0).reason, Some(StopReason::SensorsStale));
+    g.on_odom(0.0, 0.0);
+    assert_eq!(g.step(0.0).mode, Mode::Autonomous);
+    // An odometry time ahead of the clock is not trusted.
+    g.on_joy(0.5, JoySource::Pad, &AXES, &HOLD);
+    g.on_auto_cmd(0.5, 3.0, 0.0);
+    g.on_scan(0.5, LaserScan::default());
+    g.on_odom(1.0, 0.0);
+    assert_eq!(g.step(0.5).reason, Some(StopReason::SensorsStale));
+}
+
+#[test]
+fn manual_driving_does_not_need_localization() {
+    let mut g = gate();
+    let axes = [0.0, 0.5, 0.0, 0.0];
+    g.on_joy(0.0, JoySource::Pad, &axes, &HUMAN);
+    let out = g.step(0.0);
+    assert_eq!(out.mode, Mode::Manual);
+    assert!(out.speed > 0.0);
+    // Sensors that were live and then went stale change nothing either.
+    sensors(&mut g, 0.0);
+    g.on_joy(5.0, JoySource::Pad, &axes, &HUMAN);
+    assert_eq!(g.step(5.0).mode, Mode::Manual);
+}
+
+#[test]
+fn sensor_timeout_is_checked_when_autodrive_needs_sensors() {
+    let mut p = GateParams::real_car();
+    p.sensor_timeout = 0.0;
+    assert_eq!(
+        DriveGate::new(p.clone()).unwrap_err(),
+        GateConfigError::BadLimit("sensor_timeout")
+    );
+    p.auto_sensors = SensorCheck::Off;
+    assert!(DriveGate::new(p).is_ok());
 }

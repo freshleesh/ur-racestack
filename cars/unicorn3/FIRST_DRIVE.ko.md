@@ -15,7 +15,8 @@
 | 수동 | 사람 버튼(LB)을 누르고 스틱 | 바퀴 방향이 맞음; 스틱 왼쪽 = 조향 왼쪽 |
 | 데드맨 | 바퀴가 도는 중 LB를 놓음 | 0.5 s 안에 정지 |
 | 자율은 버튼 필요 | 제어기를 켜고 자율 버튼(RB)을 안 누름 | 바퀴 정지 |
-| 자율 상한 | 제어기를 켜고 RB를 누름(아무 트랙) | 바퀴 속도가 `max_auto_speed`를 넘지 않음 |
+| 자율 상한 | 제어기와 2D SLAM(위치 추정)을 켜고 RB를 누름(아무 트랙) | 바퀴 속도가 `max_auto_speed`를 넘지 않음 |
+| 위치 추정 끊김 | RB를 누른 채 2D SLAM을 끔 | 0.2 s 안에 정지; /drive_gate/state가 SensorsStale (/scan이 끊겨도) |
 | E-STOP | 도는 중 ur-pit E-STOP | 바로 정지; 차를 움직이는 모듈 꺼짐 |
 | 링크 끊김 | RB를 누른 채 노트북 WiFi를 끔 | 0.5 s 안에 정지 (데드맨은 패드가 지키고 ur-pit은 고리 밖) |
 | 받침대 버튼 | CONTROL BOARD 액션 Wheels 0.5 m/s, Steer left/right | 이름대로 |

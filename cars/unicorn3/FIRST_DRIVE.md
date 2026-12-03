@@ -15,7 +15,8 @@ Two people: one drives the gamepad (deadman), one watches ur-pit with E-STOP. Ga
 | Manual | hold the human button (LB), stick | wheels turn the right way; steering left = stick left |
 | Deadman | release LB while the wheels turn | stop within 0.5 s |
 | Autodrive needs the button | controller on, auto button (RB) not held | wheels still |
-| Autodrive cap | hold RB with the controller on (any track) | wheel speed never above `max_auto_speed` |
+| Autodrive cap | hold RB with the controller and 2D SLAM (localization) on (any track) | wheel speed never above `max_auto_speed` |
+| Localization lost | stop 2D SLAM while RB is held | stop within 0.2 s; /drive_gate/state says SensorsStale (also when /scan stops) |
 | E-STOP | ur-pit E-STOP while turning | stop at once; modules that drive are off |
 | Link loss | turn the laptop WiFi off while RB is held | stop within 0.5 s (the pad keeps the deadman; ur-pit is not in the loop) |
 | Bench buttons | CONTROL BOARD actions Wheels 0.5 m/s, Steer left/right | as named |
