@@ -17,7 +17,7 @@ fn fv(v: &Value) -> Vec<f64> {
 fn main() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let wp = GlobalWaypoints::load(
-        root.join("../unicorn-racing-stack/stack_master/maps/f/global_waypoints.json"),
+        root.join("stack/stack_master/maps/f/global_waypoints.json"),
     )
     .unwrap();
     let s: Vec<f64> = wp.iqp.iter().map(|w| w.s_m).collect();

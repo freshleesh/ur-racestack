@@ -24,7 +24,7 @@ fn main() {
     let aq: Vec<[f32; 3]> = f(off, m * 3).as_chunks::<3>().0.to_vec();
     off += 4 * m * 3;
     let ang = f(off, k);
-    let stack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack");
+    let stack = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack");
     let map = load_map_yaml(stack.join("stack_master/maps/f/f.yaml")).unwrap();
     let engine = RaycastEngine::new(&map, 10.0).unwrap();
     let rm = engine.ray_marching();

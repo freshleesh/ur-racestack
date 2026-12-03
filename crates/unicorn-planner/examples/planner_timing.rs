@@ -19,7 +19,7 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../");
 
 fn occupancy() -> OccupancyGrid {
     let img = image::open(format!(
-        "{ROOT}unicorn-racing-stack/stack_master/maps/f/f.png"
+        "{ROOT}unicorn-rs/stack/stack_master/maps/f/f.png"
     ))
     .unwrap()
     .into_luma8();
@@ -134,7 +134,7 @@ fn main() {
         .cloned();
 
     let gb = GlobalWaypoints::load(format!(
-        "{ROOT}unicorn-racing-stack/stack_master/maps/f/global_waypoints.json"
+        "{ROOT}unicorn-rs/stack/stack_master/maps/f/global_waypoints.json"
     ))
     .unwrap()
     .iqp;
@@ -273,7 +273,7 @@ fn main() {
         );
     }
     {
-        let path = format!("{ROOT}creating_autonomous_car/stack_master/config/local_planning.yaml");
+        let path = format!("{ROOT}unicorn-rs/stack/creating_autonomous_car/stack_master/config/local_planning.yaml");
         let params =
             LocalPlanningParams::from_ros_yaml(&std::fs::read_to_string(path).unwrap()).unwrap();
         let mut n = LocalPlanning::new(&params);

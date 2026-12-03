@@ -140,7 +140,7 @@ pub fn run(
         "pf" => crate::run_pf::run_pf(
             d,
             map.ok_or("--map is required for pf")?,
-            Path::new("../unicorn-racing-stack"),
+            Path::new("stack"),
             1,
         ),
         _ => Err(format!("unknown mode {mode}").into()),

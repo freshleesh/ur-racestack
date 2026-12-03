@@ -8,7 +8,7 @@ pub fn manifest() -> PathBuf {
 }
 
 pub fn stack_root() -> PathBuf {
-    manifest().join("../../../unicorn-racing-stack")
+    manifest().join("../../stack")
 }
 
 pub fn fixture(name: &str) -> Value {

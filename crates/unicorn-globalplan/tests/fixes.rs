@@ -14,7 +14,7 @@ fn repo() -> PathBuf {
 }
 
 fn stack() -> PathBuf {
-    repo().join("../unicorn-racing-stack")
+    repo().join("stack")
 }
 
 fn synth_dir() -> PathBuf {

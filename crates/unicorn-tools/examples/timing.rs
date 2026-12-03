@@ -43,7 +43,7 @@ fn nums(v: &serde_json::Value) -> Vec<f64> {
 
 fn main() {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let stack = manifest.join("../../../unicorn-racing-stack");
+    let stack = manifest.join("../../stack");
     let m = GlobalWaypoints::load(stack.join("stack_master/maps/f/global_waypoints.json")).unwrap();
     let fixture = |n: &str| -> serde_json::Value {
         serde_json::from_slice(

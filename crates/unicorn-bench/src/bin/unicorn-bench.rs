@@ -54,8 +54,8 @@ struct Args {
     /// Comma-separated tracks: stack map names, or `f1tenth:<Name>`.
     #[arg(long, default_value = "f")]
     tracks: String,
-    /// Path of the unicorn-racing-stack checkout (read only).
-    #[arg(long, default_value = "../unicorn-racing-stack")]
+    /// Folder with the stack data (maps, config): `stack/` of this repository.
+    #[arg(long, default_value = "stack")]
     stack_root: PathBuf,
     /// Cache filled by zoo/fetch_tracks.sh.
     #[arg(long, default_value = "zoo/cache/f1tenth_racetracks")]

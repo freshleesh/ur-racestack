@@ -29,7 +29,9 @@ fn matches_original_gym() {
             panic!("{}: {e}; run baseline/gen_sim_fixtures.py", path.display())
         }))
         .unwrap();
-    let map_path = workspace().join("..").join(data["map"].as_str().unwrap());
+    // The fixture names the map in the original stack; its data now lives in stack/ of this repository.
+    let map_rel = data["map"].as_str().unwrap();
+    let map_path = workspace().join(map_rel.replacen("unicorn-racing-stack/", "stack/", 1));
     let map = Arc::new(GridMap::load(map_path, Some(".png")).unwrap());
 
     for case in data["cases"].as_array().unwrap() {

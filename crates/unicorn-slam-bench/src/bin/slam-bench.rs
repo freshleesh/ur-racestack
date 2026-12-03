@@ -22,7 +22,7 @@ enum Cmd {
     Gen {
         #[arg(long, default_value = "f")]
         track: String,
-        #[arg(long, default_value = "../unicorn-racing-stack")]
+        #[arg(long, default_value = "stack")]
         stack: PathBuf,
         #[arg(long, default_value_t = 0.7)]
         speed: f64,
@@ -153,7 +153,7 @@ enum Cmd {
     TextureMap {
         #[arg(long, default_value = "f")]
         track: String,
-        #[arg(long, default_value = "../unicorn-racing-stack")]
+        #[arg(long, default_value = "stack")]
         stack: PathBuf,
         #[arg(long, default_value_t = 1)]
         seed: u64,

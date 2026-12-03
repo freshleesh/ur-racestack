@@ -8,7 +8,7 @@ use unicorn_perception::tracking::{StaticDynamic, TrackerParams};
 use unicorn_perception::{CppFrenetConverter, GridFilter, PerceptionError, PolygonFilter};
 
 const PARAMS: &str =
-    "../../../unicorn-racing-stack/stack_master/config/opponent_tracker_params.yaml";
+    "../../stack/stack_master/config/opponent_tracker_params.yaml";
 
 fn params_path() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(PARAMS)

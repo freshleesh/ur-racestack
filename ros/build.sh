@@ -2,19 +2,18 @@
 # Builds ur_msgs (and the other message packages) with colcon, then the Rust nodes against it. Run inside docker/run.sh.
 set -eo pipefail
 cd /work/unicorn-rs/ros
-# Message packages as "name path". A path starting with ros/ is local to unicorn-rs; others are in the
-# original checkout. Adding a line rebuilds what is missing.
+# Message packages as "name path" (all in ros/msgs). Adding a line rebuilds what is missing.
 MSG_PACKAGES="
 ur_msgs ros/msgs/ur_msgs
 frenet_conversion_msgs ros/msgs/frenet_conversion_msgs
-cartographer_ros_msgs state_estimation/cartographer_ros/cartographer_ros_msgs
-vesc_msgs sensor/vesc/vesc_msgs
+cartographer_ros_msgs ros/msgs/cartographer_ros_msgs
+vesc_msgs ros/msgs/vesc_msgs
 "
 mkdir -p .msgs/src
 NEED_BUILD=0
 while read -r name path; do
   [ -z "$name" ] && continue
-  case "$path" in ros/*) src="/work/unicorn-rs/$path" ;; *) src="/work/unicorn-racing-stack/$path" ;; esac
+  src="/work/unicorn-rs/$path"
   ln -sfn "$src" ".msgs/src/$name"
   [ -d ".msgs/install/$name" ] || NEED_BUILD=1
 done <<< "$MSG_PACKAGES"

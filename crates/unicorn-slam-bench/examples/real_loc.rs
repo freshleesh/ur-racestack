@@ -95,7 +95,7 @@ struct Args {
     /// pf: parameter file (particle_filter.ros__parameters).
     #[arg(
         long,
-        default_value = "../unicorn-racing-stack/stack_master/config/pf.yaml"
+        default_value = "stack/stack_master/config/pf.yaml"
     )]
     pf_yaml: PathBuf,
     /// pf: yaw-rate source, `odom` (the stack: /vesc/odom twist) or `gyro`.

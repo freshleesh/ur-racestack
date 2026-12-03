@@ -6,7 +6,7 @@ use unicorn_globalplan::{GlobalPlanner, PlannerParams};
 use unicorn_stack::timetrial::{run, Options, Summary};
 
 fn stack() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack")
 }
 
 fn scratch_root(map: &str, tag: &str) -> PathBuf {

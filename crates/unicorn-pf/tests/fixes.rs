@@ -7,7 +7,7 @@ use unicorn_pf::{OccupancyGrid, OdomModel, ParticleFilter, PfParams, ReplayRng, 
 
 fn params() -> PfParams {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../unicorn-racing-stack/stack_master/config/pf.yaml");
+        .join("../../stack/stack_master/config/pf.yaml");
     let mut p = PfParams::from_ros_yaml(&std::fs::read_to_string(path).unwrap()).unwrap();
     p.max_particles = 5;
     p

@@ -9,7 +9,7 @@ use unicorn_virtual::msgs::{MarkerAction, StateMarker};
 use unicorn_virtual::scan_overlay::{ScanOverlay, ScanOverlayParams, ScanView};
 
 fn stack() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack")
 }
 
 fn yaml() -> PathBuf {

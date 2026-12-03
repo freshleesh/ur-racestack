@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use unicorn_stack::race::{run, run_seeds, RaceConfig};
 
 fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../stack")
 }
 
 fn preset(name: &str, duration: f64) -> RaceConfig {

@@ -27,7 +27,7 @@ fn fixture(name: &str) -> Value {
 
 fn waypoints() -> GlobalWaypoints {
     GlobalWaypoints::load(
-        root().join("../unicorn-racing-stack/stack_master/maps/f/global_waypoints.json"),
+        root().join("stack/stack_master/maps/f/global_waypoints.json"),
     )
     .unwrap()
 }

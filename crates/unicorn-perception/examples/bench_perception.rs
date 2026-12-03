@@ -41,7 +41,7 @@ fn main() {
         .collect();
     let n = meta["num_beams"].as_u64().unwrap() as usize;
     let params_file =
-        root.join("../unicorn-racing-stack/stack_master/config/opponent_tracker_params.yaml");
+        root.join("stack/stack_master/config/opponent_tracker_params.yaml");
     let wpnts = scenarios::raceline();
 
     if mode == "detect" {

@@ -30,7 +30,7 @@ fn fixture(name: &str) -> Value {
 }
 
 fn params_yaml() -> std::path::PathBuf {
-    workspace().join("../unicorn-racing-stack/stack_master/config/opponent_tracker_params.yaml")
+    workspace().join("stack/stack_master/config/opponent_tracker_params.yaml")
 }
 
 fn floats(v: &Value) -> Vec<f64> {

@@ -112,7 +112,7 @@ fn boxes_are_rendered_as_occupied() {
 
 #[test]
 fn map_f_time_trial_with_the_stack_controller() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../stack");
     if !root
         .join("stack_master/maps/f/global_waypoints.json")
         .exists()
@@ -141,7 +141,7 @@ fn map_f_time_trial_with_the_stack_controller() {
 }
 
 fn stack_track(name: &str) -> Option<Track> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../stack");
     if !root
         .join("stack_master/maps")
         .join(name)
@@ -155,7 +155,7 @@ fn stack_track(name: &str) -> Option<Track> {
 }
 
 fn stack_spec(extra: &str) -> DriverSpec {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../unicorn-racing-stack");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../stack");
     let mut s = DriverSpec::parse(&format!("unicorn:{{{extra}}}")).unwrap();
     s.params["stack_root"] = serde_json::json!(root);
     s

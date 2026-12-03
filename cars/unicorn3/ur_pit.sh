@@ -34,7 +34,7 @@ fi
 # The old shared token is replaced by the password; an unguessable one keeps the bridge's token path closed.
 TOKEN=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
 BIN=$(realpath "${UR_PIT_BIN:-$HOME/ur-pit/bin}"); WEB=$(realpath "${UR_PIT_WEB:-$HOME/ur-pit/web}")
-STACK=$(cd .. && pwd)                 # contains unicorn-rs/ and unicorn-racing-stack/
+STACK=$(cd .. && pwd)                 # the folder that contains unicorn-rs/ (mounted as /work)
 GROUPS_ADD=()
 for g in input dialout; do gid=$(getent group "$g" | cut -d: -f3); [ -n "$gid" ] && GROUPS_ADD+=(--group-add "$gid"); done
 # HTTPS (Caddy in the container): https://<car>/ with a CA of this car, kept in $CADDY_DIR so laptops trust it once.

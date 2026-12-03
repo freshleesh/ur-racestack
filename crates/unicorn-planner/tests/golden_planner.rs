@@ -62,7 +62,7 @@ fn pairs(v: &Value) -> Vec<[f64; 2]> {
 }
 
 fn map_dir() -> PathBuf {
-    root().join("../unicorn-racing-stack/stack_master/maps/f")
+    root().join("stack/stack_master/maps/f")
 }
 
 fn raceline() -> Vec<Wpnt> {
@@ -846,7 +846,7 @@ fn local_planning_matches_original() {
 
 #[test]
 fn local_yaml_loads_the_values_the_launch_uses() {
-    let path = root().join("../creating_autonomous_car/stack_master/config/local_planning.yaml");
+    let path = root().join("stack/creating_autonomous_car/stack_master/config/local_planning.yaml");
     let p = LocalPlanningParams::from_ros_yaml(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(p.mode, "spline_avoid");
     assert_eq!(p.trigger_range, 10.0);
