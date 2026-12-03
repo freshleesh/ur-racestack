@@ -9,11 +9,32 @@
 #   UR_DOCKER_EXTRA='-v /dev:/dev "--device-cgroup-rule=c 166:* rmw" -e CYCLONEDDS_URI=file:///work/unicorn-rs/cars/unicorn3/cyclonedds-local.xml' \
 #   ros/control_board.sh cars/unicorn3/unicorn3_car.yaml --bind 0.0.0.0:7600 --token <secret>
 board: unicorn3 · real car · ur-pit v2
-vars: {slam_mode: mapping, slam_map: none, map: f, ot_planner: lane_change}   # map: track in stack/stack_master/maps (raceline + sectors)
+# map: a folder in maps_dir (SLAM map + raceline + sectors, docs/MAPS.md); slam_mode: mapping | localization (on ${map}).
+# Choices made on the board are kept in state_file across restarts and reboots.
+vars: {slam_mode: mapping, map: run2_1201, ot_planner: lane_change}
+state_file: /work/unicorn-rs/cars/unicorn3/state/choices.json
 events_topic: /ur_pit/events
 recordings_dir: /work/unicorn-rs/cars/unicorn3/runs
 maps_dir: /work/unicorn-rs/cars/unicorn3/maps
 presets_dir: /work/unicorn-rs/cars/unicorn3/presets   # parameter presets (ros2 param load format)
+# Header: battery (4S LiPo: 16.8 V full; warn 3.7 V/cell, low 3.5 V/cell) and free disk of recordings_dir.
+vitals:
+  battery: {topic: /vesc/sensors/core, field: state.voltage_input, warn: 14.8, low: 14.0}
+  disk_warn_gb: 15
+# TUNE & MAPS > Map tools: the map workflow at the track (docs/MAPS.md).
+map_tools:
+  - id: save_map
+    name: Save SLAM map as
+    description: "2D SLAM in mapping mode: writes <name>.pbstream (to localize on) and <name>.pgm/.yaml into maps/<name>/."
+    command: [bash, -c, "ros2 param set /slam_node map_output ${maps_dir}/${name}/${name} && ros2 service call /slam/write_map std_srvs/srv/Trigger"]
+    inputs: [{id: name, label: name, kind: name}]
+    timeout_s: 90
+  - id: raceline
+    name: Clean map + raceline
+    description: "Cleans the SLAM map (spikes through wall gaps, clutter), makes global_waypoints.json and default sectors. Lower the safety width if it does not fit (narrow tracks: 0.5)."
+    command: [/work/unicorn-rs/ros/.install/lib/unicorn_nodes/unicorn-maketrack, --maps, "${maps_dir}", --map, "${map}", --safety, "${safety}", --stack-root, /work/unicorn-rs/stack]
+    inputs: [{id: map, label: map, kind: map}, {id: safety, label: safety width (m), kind: float, default: 0.8, min: 0.3, max: 1.5}]
+    timeout_s: 120
 watch_mode: manifest
 mode: real
 motion_topic: /vesc/ackermann_cmd
@@ -96,9 +117,9 @@ modules:
   - id: slam
     name: 2D SLAM
     layer: state
-    description: "racestack slam_node on the 2D lidar (/scan). mapping (default) builds a map, watch it grow in Pitwall; save with /slam/write_map. --var slam_mode=localization --var slam_map=<.pbstream> to localize."
+    description: "racestack slam_node on the 2D lidar (/scan). slam_mode mapping builds a map (save it with Map tools > Save SLAM map as); localization localizes on maps/${map}/${map}.pbstream."
     nodes: [slam_node]
-    launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/slam.launch.xml, "mode:=${slam_mode}", "map:=${slam_map}"]
+    launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/slam.launch.xml, "mode:=${slam_mode}", "map:=/work/unicorn-rs/cars/unicorn3/maps/${map}/${map}.pbstream"]
     grace_s: 10
     requires: [/scan, /vesc/odom, /imu/data]
     provides:
@@ -108,7 +129,7 @@ modules:
   - id: track
     name: Track & Frenet
     layer: state
-    description: "Raceline (stack/stack_master/maps/${map}), speed and overtaking sectors, Frenet conversion, lap analyser. The SLAM map must be the same track."
+    description: "Raceline and sectors of maps/${map} (Map tools > Clean map + raceline), Frenet conversion, lap analyser."
     nodes: [global_republisher, speed_sector_tuner, ot_sector_tuner, frenet_conversion_server_node, frenet_odom_republisher, lap_analyser]
     launch: [ros2, launch, unicorn_nodes, board_track.launch.xml, "map:=${map}"]
     requires: [/car_state/odom]

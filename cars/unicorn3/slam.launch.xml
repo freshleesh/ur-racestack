@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!-- unicorn3: racestack 2D SLAM on the 2D lidar (/scan: Hokuyo or GL-5, the lidar2d slot). One module for both modes:
        mode:=mapping       builds a map (no map needed); /map every 2 s for Pitwall;
-                           save with: ros2 service call /slam/write_map std_srvs/srv/Trigger
+                           save with ur-pit Map tools (sets map_output, then calls /slam/write_map)
                            -> <map_output>.pbstream (localize on this) and .pgm/.yaml
        mode:=localization  localizes on map:=<.pbstream or .yaml>; set the start pose with Pitwall's INITIAL POSE.
      /car_state/odom and map -> base_link come from here (no EKF on this car yet).
@@ -12,7 +12,7 @@
   <arg name="mode" default="mapping"/>
   <arg name="map" default="none" description="none = no map (mapping)"/>
   <let name="map_path" value="$(eval '\'\' if \'$(var map)\' == \'none\' else \'$(var map)\'')"/>
-  <arg name="map_output" default="/work/unicorn-rs/cars/unicorn3/maps/map"/>
+  <arg name="map_output" default="/tmp/unicorn_slam_map" description="where /slam/write_map writes; ur-pit Save SLAM map as sets it per map"/>
   <arg name="imu_topic" default="/imu/data" description="empty = no IMU (heading from the wheels)"/>
   <node pkg="unicorn_slam_nodes" exec="slam_node" name="slam_node" output="screen">
     <param name="mode" value="$(var mode)"/>
