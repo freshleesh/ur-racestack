@@ -17,7 +17,7 @@ use unicorn_control::l1::{ControlInput, L1Controller, L1Params, LocalWaypoint, O
 use unicorn_control::{Ftg, FtgParams};
 use unicorn_core::FrenetConverter;
 use unicorn_nodes::{
-    params_to_yaml, sensor_qos, spin, stamp_from, wpnt_from_msg, yaw_from_quat, NodeResult,
+    params_arc_to_yaml, params_to_yaml, sensor_qos, spin, stamp_from, wpnt_from_msg, yaw_from_quat, NodeResult,
 };
 
 const LOOP_RATE: f64 = 50.0;
@@ -77,7 +77,11 @@ fn main() -> NodeResult {
 
     let inputs = Rc::new(RefCell::new(Inputs::default()));
     let controller: Rc<RefCell<Option<Controller>>> = Rc::new(RefCell::new(None));
-    let mut ftg = Ftg::new(ftg_params(&yaml));
+    let ftg = Rc::new(RefCell::new(Ftg::new(ftg_params(&yaml))));
+    // Live tuning (ur-pit Params, `ros2 param set`): every accepted change re-reads all parameters and
+    // replaces the L1 and FTG parameters; the controllers keep their internal state.
+    let live_params = Rc::new(RefCell::new(params));
+    let node_params = node.params.clone();
 
     let drive_pub =
         node.create_publisher::<AckermannDriveStamped>(&drive_topic, QosProfile::default())?;
@@ -87,6 +91,26 @@ fn main() -> NodeResult {
 
     let pool = LocalPool::new();
     let spawner = pool.spawner();
+
+    let (param_future, mut param_events) = node.make_parameter_handler()?;
+    spawner.spawn_local(param_future)?;
+    let (lp, c, f, log) = (live_params.clone(), controller.clone(), ftg.clone(), logger.clone());
+    spawner.spawn_local(async move {
+        while let Some((name, _)) = param_events.next().await {
+            let yaml = params_arc_to_yaml(&node_params);
+            match serde_yaml::from_value::<L1Params>(yaml.clone()) {
+                Ok(p) => {
+                    if let Some(ctl) = c.borrow_mut().as_mut() {
+                        ctl.l1.params = p.clone();
+                    }
+                    *lp.borrow_mut() = p;
+                    f.borrow_mut().params = ftg_params(&yaml);
+                    r2r::log_info!(&log, "parameter {name} applied");
+                }
+                Err(e) => r2r::log_error!(&log, "parameter {name} not applied: {e}"),
+            }
+        }
+    })?;
 
     let mut sub =
         node.subscribe::<BehaviorStrategy>("/behavior_strategy", QosProfile::default())?;
@@ -165,7 +189,7 @@ fn main() -> NodeResult {
     // Must stay volatile: `global_republisher` publishes volatile every 2 s, and a
     // transient-local subscription would not match it, so waypoints would never arrive.
     let mut sub = node.subscribe::<WpntArray>("/global_waypoints", QosProfile::default())?;
-    let c = controller.clone();
+    let (c, lp) = (controller.clone(), live_params.clone());
     let log = logger.clone();
     spawner.spawn_local(async move {
         while let Some(m) = sub.next().await {
@@ -178,7 +202,7 @@ fn main() -> NodeResult {
             match FrenetConverter::new(&xs, &ys, None) {
                 Ok(conv) => {
                     *slot = Some(Controller {
-                        l1: L1Controller::new(params.clone(), conv),
+                        l1: L1Controller::new(lp.borrow().clone(), conv),
                         track_length: m.wpnts[m.wpnts.len() - 1].s_m,
                     });
                     r2r::log_info!(&log, "initialized FrenetConverter + Controller. Ready!");
@@ -272,7 +296,7 @@ fn main() -> NodeResult {
                     continue;
                 };
                 let ranges: Vec<f64> = scan.ranges.iter().map(|&r| f64::from(r)).collect();
-                let (v, steer) = ftg.process(
+                let (v, steer) = ftg.borrow_mut().process(
                     &ranges,
                     f64::from(scan.angle_min),
                     f64::from(scan.angle_increment),

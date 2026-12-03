@@ -9,7 +9,7 @@
 #   UR_DOCKER_EXTRA='-v /dev:/dev "--device-cgroup-rule=c 166:* rmw" -e CYCLONEDDS_URI=file:///work/unicorn-rs/cars/unicorn3/cyclonedds-local.xml' \
 #   ros/control_board.sh cars/unicorn3/unicorn3_car.yaml --bind 0.0.0.0:7600 --token <secret>
 board: unicorn3 · real car · ur-pit v2
-vars: {slam_mode: mapping, slam_map: none}
+vars: {slam_mode: mapping, slam_map: none, map: f, ot_planner: lane_change}   # map: track in stack/stack_master/maps (raceline + sectors)
 events_topic: /ur_pit/events
 recordings_dir: /work/unicorn-rs/cars/unicorn3/runs
 maps_dir: /work/unicorn-rs/cars/unicorn3/maps
@@ -105,6 +105,53 @@ modules:
       - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 10}
       - {topic: /tracked_pose, type: geometry_msgs/msg/PoseStamped, hz: 10}
       - {topic: /map, type: nav_msgs/msg/OccupancyGrid, hz: 0}
+  - id: track
+    name: Track & Frenet
+    layer: state
+    description: "Raceline (stack/stack_master/maps/${map}), speed and overtaking sectors, Frenet conversion, lap analyser. The SLAM map must be the same track."
+    nodes: [global_republisher, speed_sector_tuner, ot_sector_tuner, frenet_conversion_server_node, frenet_odom_republisher, lap_analyser]
+    launch: [ros2, launch, unicorn_nodes, board_track.launch.xml, "map:=${map}"]
+    requires: [/car_state/odom]
+    provides:
+      - {topic: /global_waypoints, type: ur_msgs/msg/WpntArray, hz: 0.5}
+      - {topic: /car_state/odom_frenet, type: nav_msgs/msg/Odometry, hz: 10}
+  - id: perception
+    name: Perception
+    layer: perception
+    description: Obstacle detection and tracking from /scan (detect, tracking, tracking_merger).
+    nodes: [detect, tracking, tracking_merger]
+    launch: [ros2, launch, unicorn_nodes, board_perception.launch.xml, "map:=${map}"]
+    requires: [/scan, /car_state/odom_frenet, /global_waypoints]
+    provides:
+      - {topic: /tracking/obstacles, type: ur_msgs/msg/ObstacleArray, hz: 20}
+  - id: prediction
+    name: Opponent prediction
+    layer: perception
+    description: Opponent trajectory from half a lap of observation, Gaussian-process fit, propagation. Only for racing with an opponent.
+    nodes: [OpponentHalflap, GP_trajectory, opponent_propagation_predictor]
+    launch: [ros2, launch, unicorn_nodes, board_prediction.launch.xml, "map:=${map}"]
+    requires: [/tracking/obstacles]
+    provides:
+      - {topic: /opponent_trajectory, type: ur_msgs/msg/OpponentTrajectory}
+  - id: planning
+    name: Planning
+    layer: planning
+    description: State machine (real car, stack_master/config/CAR) and local planners (recovery, start, static and dynamic avoidance, waypoint updater).
+    nodes: [state_machine, recovery_spliner_node, start_planner, static_avoidance_planner, planner_change, waypoint_updater]
+    launch: [ros2, launch, unicorn_nodes, board_planning.launch.xml, "map:=${map}", "ot_planner:=${ot_planner}", "sim:=false", "vehicle:=CAR"]
+    requires: [/car_state/odom, /car_state/odom_frenet, /global_waypoints, /tracking/obstacles, /vesc/sensors/core]
+    provides:
+      - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 30}
+      - {topic: /state_machine, type: std_msgs/msg/String}
+  - id: control
+    name: Controller
+    layer: control
+    description: controller_manager (L1 / pure pursuit, 50 Hz) turns the behavior strategy into the high-level drive command; the gate decides whether it reaches the car.
+    nodes: [controller_manager]
+    launch: [ros2, launch, unicorn_nodes, board_control.launch.xml, "map:=${map}", "sim:=false"]
+    requires: [/behavior_strategy, /car_state/odom, /car_state/odom_frenet, /imu/data]
+    provides:
+      - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
   - id: gate
     name: Drive gate (Rust)
     layer: control
@@ -126,6 +173,16 @@ modules:
     layer: tools
     description: racestack messages -> standard topics (raceline, state, paths, obstacles, laps), when the racing stack runs.
     launch: ["${ur_pit_bin}/ur_pit_adapter"]
+
+tunable_params:
+  # Live in the nodes (parameter events). Speed limit may change while driving; controller gains only when stopped.
+  - {id: speed_limit, node: /speed_sector_tuner, param: global_limit, label: Speed cap (x raceline), type: float, min: 0.1, max: 1.0, step: 0.05, allow_while_moving: true}
+  - {id: m_l1, node: /controller_manager, param: m_l1, label: L1 slope (s per m/s), type: float, min: 0.1, max: 1.0, step: 0.01}
+  - {id: q_l1, node: /controller_manager, param: q_l1, label: L1 offset (m), type: float, min: -1.0, max: 1.0, step: 0.05}
+  - {id: t_clip_min, node: /controller_manager, param: t_clip_min, label: L1 min distance (m), type: float, min: 0.3, max: 3.0, step: 0.05}
+  - {id: t_clip_max, node: /controller_manager, param: t_clip_max, label: L1 max distance (m), type: float, min: 2.0, max: 12.0, step: 0.5}
+  - {id: speed_lookahead, node: /controller_manager, param: speed_lookahead, label: Speed lookahead (s), type: float, min: 0.0, max: 1.0, step: 0.05}
+  - {id: ftg_max_speed, node: /controller_manager, param: ftg_max_speed, label: FTG max speed (m/s), type: float, min: 0.5, max: 4.0, step: 0.1}
 
 actions:
   - id: spin

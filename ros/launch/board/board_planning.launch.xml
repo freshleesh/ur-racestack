@@ -4,6 +4,8 @@
 <launch>
   <arg name="map" default="f"/>
   <arg name="fixes" default="none"/>
+  <arg name="sim" default="true" description="true: simulator; false: real car (state_machine also reads the VESC battery voltage)"/>
+  <arg name="vehicle" default="SIM" description="SIM | CAR: stack_master/config/VEHICLE (vehicle and velocity tables)"/>
   <arg name="ot_planner" default="lane_change" description="lane_change | sqp"/>
   <let name="share"    value="$(find-pkg-share stack_master)"/>
   <let name="maps_dir" value="$(var share)/maps"/>
@@ -12,8 +14,8 @@
   <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
   <node pkg="unicorn_nodes" exec="state_machine" name="state_machine" output="screen">
     <param from="$(var config)/state_machine_params.yaml"/>
-    <param name="sim" value="true"/>
-    <param name="racecar_version" value="SIM"/>
+    <param name="sim" value="$(var sim)"/>
+    <param name="racecar_version" value="$(var vehicle)"/>
     <param name="timetrials_only" value="false"/>
     <param name="ot_planner" value="$(var ot_planner)"/>
     <param name="map" value="$(var map)"/>
