@@ -1,0 +1,4 @@
+# ur-pit parameter preset: first autonomous laps (speed at 30 % of the raceline). Load in TUNE & MAPS > Preset.
+/speed_sector_tuner:
+  ros__parameters:
+    global_limit: 0.3

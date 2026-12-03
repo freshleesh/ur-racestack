@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- Static TFs of unicorn3 (values of the lab stack's config/CAR/static_transforms.yaml).
+     base_link -> livox_frame is NOT MEASURED yet (placeholder = the 2D laser mount): measure and fix. -->
+<launch>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_laser" args="--x 0.27 --z 0.11 --frame-id base_link --child-frame-id laser"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_livox" args="--x 0.27 --z 0.11 --frame-id base_link --child-frame-id livox_frame"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_vesc_imu_rot" args="--frame-id base_link --child-frame-id vesc_imu_rot"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_vesc_imu" args="--yaw 1.5707963 --frame-id vesc_imu_rot --child-frame-id vesc_imu"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_imu" args="--frame-id base_link --child-frame-id imu_link"/>
+</launch>

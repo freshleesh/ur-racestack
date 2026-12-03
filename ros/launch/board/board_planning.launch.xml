@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!-- Control Board module "planning" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <arg name="sim" default="true" description="true: simulator; false: real car (state_machine also reads the VESC battery voltage)"/>
+  <arg name="vehicle" default="SIM" description="SIM | CAR: stack_master/config/VEHICLE (vehicle and velocity tables)"/>
+  <arg name="ot_planner" default="lane_change" description="lane_change | sqp"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <node pkg="unicorn_nodes" exec="state_machine" name="state_machine" output="screen">
+    <param from="$(var config)/state_machine_params.yaml"/>
+    <param name="sim" value="$(var sim)"/>
+    <param name="racecar_version" value="$(var vehicle)"/>
+    <param name="timetrials_only" value="false"/>
+    <param name="ot_planner" value="$(var ot_planner)"/>
+    <param name="map" value="$(var map)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="recovery_spliner_node" name="recovery_spliner_node" output="screen"/>
+  <node pkg="unicorn_nodes" exec="start_spline_node_v2" name="start_planner" output="screen"/>
+  <node pkg="unicorn_nodes" exec="static_avoidance_node" name="static_avoidance_planner" output="screen">
+    <remap from="/planner/avoidance/otwpnts" to="/planner/avoidance/static_otwpnts"/>
+  </node>
+  <group if="$(eval '\'$(var ot_planner)\' == \'lane_change\'')">
+    <node pkg="unicorn_nodes" exec="change_avoidance_node" name="planner_change" output="screen"/>
+  </group>
+  <group if="$(eval '\'$(var ot_planner)\' == \'sqp\'')">
+    <node pkg="unicorn_nodes" exec="sqp_avoidance_node" name="planner_sqp" output="screen"/>
+  </group>
+  <node pkg="unicorn_nodes" exec="update_waypoints" name="waypoint_updater" output="screen"/>
+</launch>

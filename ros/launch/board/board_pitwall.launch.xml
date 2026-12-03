@@ -1,0 +1,26 @@
+<?xml version="1.0"?>
+<!-- Control Board module "pitwall" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <arg name="pitwall_bind" default="0.0.0.0:7400"/>
+  <arg name="pitwall_token" default=""/>
+  <arg name="pitwall_commands" default=""/>
+  <arg name="pitwall_record" default=""/>
+  <arg name="pitwall_scan_hz" default="0" description="stream the scan (in the car frame) at this rate, 0 = off"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <node pkg="unicorn_nodes" exec="pitwall_bridge" name="pitwall_bridge" output="screen">
+    <param name="bind" value="$(var pitwall_bind)"/>
+    <param name="token" value="$(var pitwall_token)"/>
+    <param name="allow_commands" value="$(var pitwall_commands)"/>
+    <param name="record" value="$(var pitwall_record)"/>
+    <param name="scan_hz" value="$(var pitwall_scan_hz)"/>
+    <param name="map" value="$(var map)"/>
+    <param name="ot_sectors_yaml" value="$(var maps_dir)/$(var map)/ot_sectors.yaml"/>
+  </node>
+</launch>

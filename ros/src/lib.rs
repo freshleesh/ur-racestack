@@ -79,11 +79,19 @@ pub fn stamp_from(d: Duration) -> r2r::builtin_interfaces::msg::Time {
 /// Reads a node's parameter overrides into a yaml mapping, so `serde` structs can be
 /// filled from the same `--params-file` the Python nodes use.
 pub fn params_to_yaml(node: &r2r::Node) -> serde_yaml::Value {
+    params_arc_to_yaml(&node.params)
+}
+
+/// [`params_to_yaml`] from the node's shared parameter map (usable after the node moved into `spin`).
+pub fn params_arc_to_yaml<M>(params: &std::sync::Arc<std::sync::Mutex<M>>) -> serde_yaml::Value
+where
+    for<'a> &'a M: IntoIterator<Item = (&'a String, &'a r2r::Parameter)>,
+{
     use r2r::ParameterValue as P;
     use serde_yaml::Value as V;
-    let params = node.params.lock().expect("parameter mutex is not poisoned");
+    let params = params.lock().expect("parameter mutex is not poisoned");
     let mut map = serde_yaml::Mapping::new();
-    for (name, p) in params.iter() {
+    for (name, p) in &*params {
         let value = match &p.value {
             P::Bool(b) => V::Bool(*b),
             P::Integer(i) => V::Number((*i).into()),

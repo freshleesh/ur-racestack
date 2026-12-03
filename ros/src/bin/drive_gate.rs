@@ -99,7 +99,7 @@ fn main() -> NodeResult {
     }
 
     let logger = node.logger().to_owned();
-    r2r::log_info!(&logger, "drive_gate: {:?}, starting stopped", params.engage);
+    r2r::log_info!(&logger, "drive_gate: {:?}, starting stopped; caps: autodrive {} m/s, gamepad {} m/s, steering {} rad", params.engage, params.max_auto_speed, params.joy_max_speed, params.max_steering);
     let gate = Rc::new(RefCell::new(DriveGate::new(params)?));
     if y.get("use_keyboard")
         .and_then(serde_yaml::Value::as_bool)

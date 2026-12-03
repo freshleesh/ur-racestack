@@ -637,7 +637,7 @@ fn main() -> NodeResult {
 
     let sectors = match &stack_master {
         Some(share) => {
-            let dir = share.join("maps").join(&params.map);
+            let dir = unicorn_globalplan::output::maps_root(share).join(&params.map);
             for f in ["speed_scaling.yaml", "ot_sectors.yaml"] {
                 if !dir.join(f).exists() {
                     r2r::log_warn!(

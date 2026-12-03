@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<!-- Control Board module "perception" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <node pkg="unicorn_nodes" exec="detect" name="detect" output="screen">
+    <param from="$(var config)/opponent_tracker_params.yaml"/>
+    <param name="map" value="$(var map)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="tracking_node" name="tracking" output="screen">
+    <param from="$(var config)/opponent_tracker_params.yaml"/>
+    <remap from="/tracking/obstacles" to="/tracking/obstacles_raw"/>
+  </node>
+  <!-- Merges the tracker output with the simulator's virtual obstacles into /tracking/obstacles. -->
+  <node pkg="unicorn_nodes" exec="tracking_merger" name="tracking_merger" output="screen"/>
+</launch>

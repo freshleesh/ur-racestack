@@ -24,5 +24,8 @@ cp -r /work/unicorn-rs/stack/state_machine/config "$PREFIX/share/state_machine/c
 for pkg in unicorn_nodes stack_master state_machine; do
   touch "$PREFIX/share/ament_index/resource_index/packages/$pkg"
 done
+# Pit tools (no ROS): unicorn-maketrack (SLAM map -> cleaned map, raceline, sectors), run by ur-pit's map tools.
+(cd /work/unicorn-rs && cargo build --release -q -p unicorn-globalplan --bin unicorn-maketrack)
+ln -sf "$BIN/unicorn-maketrack" "$PREFIX/lib/unicorn_nodes/unicorn-maketrack"
 echo "installed $(ls "$PREFIX/lib/unicorn_nodes" | wc -l) nodes into $PREFIX"
 ./make_ot_map.sh "$PREFIX/share/stack_master" >/dev/null

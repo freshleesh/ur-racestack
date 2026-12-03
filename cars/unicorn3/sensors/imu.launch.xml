@@ -1,0 +1,7 @@
+<?xml version="1.0"?>
+<!-- MicroStrain (Lord) IMU on /dev/ttyACM0 -> /imu/data. -->
+<launch>
+  <include file="$(find-pkg-share microstrain_inertial_driver)/launch/microstrain_launch.py">
+    <arg name="params_file" value="/work/unicorn-rs/cars/unicorn3/sensors/imu.yaml"/>
+  </include>
+</launch>

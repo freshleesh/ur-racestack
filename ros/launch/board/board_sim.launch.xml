@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<!-- Control Board module "sim" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <arg name="localization" default="slam" description="slam: truth on /sim/truth/odom, no TF (slam_node owns /car_state/odom and map->base_link) | truth: truth on /car_state/odom with TF"/>
+  <arg name="respawn_after_wall_crash" default="false"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <group if="$(eval '\'$(var localization)\' == \'slam\'')">
+  <node pkg="unicorn_nodes" exec="gym_bridge" name="bridge" output="screen">
+    <param from="$(var config)/SIM/sim.yaml"/>
+    <param name="map_path" value="$(var map_yaml)"/>
+    <param name="dynamics" value="$(var config)/SIM/dynamics.yaml"/>
+    <param name="use_external_opponent" value="true"/>
+    <param name="respawn_after_wall_crash" value="$(var respawn_after_wall_crash)"/>
+    <remap from="/initialpose" to="/sim/initialpose"/>
+    <remap from="/scan" to="/scan_raw"/>
+    <!-- slam_node owns /car_state/odom and map -> base_link. Remaps, not parameters: sim.yaml's
+         ego_odom_topic / publish_tf win over launch parameters here (checked 2026-11-24). -->
+    <remap from="/car_state/odom" to="/sim/truth/odom"/>
+    <remap from="/tf" to="/sim/tf"/>
+  </node>
+  </group>
+  <group if="$(eval '\'$(var localization)\' == \'truth\'')">
+  <node pkg="unicorn_nodes" exec="gym_bridge" name="bridge" output="screen">
+    <param from="$(var config)/SIM/sim.yaml"/>
+    <param name="map_path" value="$(var map_yaml)"/>
+    <param name="dynamics" value="$(var config)/SIM/dynamics.yaml"/>
+    <param name="ego_odom_topic" value="car_state/odom"/>
+    <param name="publish_tf" value="true"/>
+    <param name="use_external_opponent" value="true"/>
+    <param name="respawn_after_wall_crash" value="$(var respawn_after_wall_crash)"/>
+    <remap from="/initialpose" to="/sim/initialpose"/>
+    <remap from="/scan" to="/scan_raw"/>
+  </node>
+  </group>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="base_link_to_laser"
+        args="--x 0.27 --frame-id base_link --child-frame-id laser"/>
+</launch>

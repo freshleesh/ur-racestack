@@ -40,3 +40,6 @@ CLAUDE.md
 # 손으로 만든 백업과 이 컴퓨터만의 경로 설정
 *.bak-*
 crates/unicorn-slam-bench/scripts/paths.local.env
+cars/*/runs/
+cars/*/state/
+data/lap_analyzer_*.txt

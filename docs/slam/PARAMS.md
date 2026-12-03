@@ -143,7 +143,7 @@ carry_velocity}` (`localization.rs`), the rest in `slam_node`.
 
 | option | real-car value | class | rationale |
 |---|---|---|---|
-| `scan_time_offset` | −0.02818 s | measured | the Hokuyo header stamps are 28.18 ms late (joint calibration) |
+| `scan_time_offset` | −0.02818 s | measured | the Hokuyo header stamps are 28.18 ms late (joint calibration; urg_node with `calibrate_time: false`, see below). **Set to 0 when the driver corrects its stamps** (`calibrate_time: true` or `default_user_latency`), or the scan is corrected twice |
 | `floor_mask` | bearing −45…+90°, range < 5 m | measured | the lidar sees the floor ahead-left (map README) |
 | `odom_speed_only` | true | measured | the steering-derived yaw rate of `/vesc/odom` is 1.6–2.7× the true one, and still 1.6–1.9× on fast laps with the identified steering map (tire slip); the gyro's is right. Only the forward wheel displacement is used, along the gyro heading |
 | `odom_speed_scale` | 1.1269 / 1.0855 / 0.9849 (taped / normal / slick tires) | measured | identified ERPM per m/s 3059.3 / 3175.9 / 3500.5 (sysid) against `vesc.yaml` 3447.54; 1.0 once `vesc.yaml` has the identified gain. Remaining wheel/GT distance on the 14 grip laps 0.998–1.019 |
@@ -184,3 +184,23 @@ In the simulator the ambiguity margin is the only knob. Every other value is mea
 The two design changes against Cartographer (odometry in the extrapolator, rotation prior at the
 prediction) are not knobs: they were kept because they beat the stack configuration beyond the
 CI (RESULTS §8).
+
+## Scan stamps from urg_node (read from its source, 2026-12-03)
+
+`urg_node` (ROS 2) stamps each scan as: PC receive time + `system_latency` + `user_latency` + an angular offset
+(`(angle_min + π) / 2π × scan period`, +3.1 ms for a 270° UST at 40 Hz).
+
+- `calibrate_time: false` (the old car): `system_latency` = 0, so the stamp is the receive time, after the sweep, the
+  sensor's processing, the Ethernet transfer and the driver. This matches the 28.18 ms measured by the joint fit.
+- `calibrate_time: true`: at start (and every reconnect) the driver pauses a few seconds, compares the lidar's clock and
+  its scan stamps with the PC clock 10 times and uses the median as `system_latency` (negative: stamps move toward the
+  measurement). Marked "still experimental" in the code; measured once, it does not follow clock drift.
+- `default_user_latency` (s): a fixed correction added to every stamp, for a measured value.
+
+**`calibrate_time: true` is broken on unicorn3** (2026-12-03): two starts gave `system_latency` −102048 s and +87327 s,
+so scans were stamped a day off. unicorn3 uses `calibrate_time: false` with `default_user_latency: -0.02818`: the scan
+reaches subscribers 28.1 ms after its stamp (p50; 27.8-28.4 ms, 3 × 2 s, `cars/unicorn3/sensors/hokuyo.launch.xml`).
+
+Plan for a new car: correct in the driver (so SLAM, perception, recordings and ur-pit all get the right time) with a
+fixed `default_user_latency` from a joint fit on one recorded run, and keep `scan_time_offset: 0`.
+

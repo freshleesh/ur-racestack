@@ -169,7 +169,7 @@ fn main() -> NodeResult {
             || share.join("config/opponent_tracker_params.yaml"),
             PathBuf::from,
         );
-    let map_dir = share.join("maps").join(&map_name);
+    let map_dir = unicorn_globalplan::output::maps_root(&share).join(&map_name);
     let grid = GridFilter::load_map_from_yaml(
         map_dir.join(format!("{map_name}.yaml")),
         map_dir.join(format!("{map_name}.png")),

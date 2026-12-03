@@ -267,8 +267,18 @@ pub fn resolve_source_map_dir(map_dir: &Path, map_name: &str) -> PathBuf {
     map_dir.to_path_buf()
 }
 
+/// The folder of track maps: `$UR_MAPS_DIR` when set (a car keeps its maps beside its config, where SLAM
+/// writes them), else `<stack_master>/maps`. Each map is a folder `<name>/` with `<name>.yaml/.png`,
+/// `global_waypoints.json` and the sector files.
+pub fn maps_root(stack_master_share: &Path) -> PathBuf {
+    match std::env::var_os("UR_MAPS_DIR") {
+        Some(d) if !d.is_empty() => PathBuf::from(d),
+        _ => stack_master_share.join("maps"),
+    }
+}
+
 /// `_waypoints_path` with the `stack_master` share folder passed in.
 pub fn waypoints_path(stack_master_share: &Path, map_name: &str) -> PathBuf {
-    resolve_source_map_dir(&stack_master_share.join("maps").join(map_name), map_name)
+    resolve_source_map_dir(&maps_root(stack_master_share).join(map_name), map_name)
         .join("global_waypoints.json")
 }

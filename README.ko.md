@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<h1 align="center">racestack</h1>
+<h1 align="center">ur-racestack</h1>
 
 <p align="center"><b>UNICORN Racing's 1/10 autonomous racing stack, in Rust</b></p>
 
@@ -20,7 +20,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
 
-<p align="center"><sub><b>racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
+<p align="center"><sub><b>ur-racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
   <img src="docs/img/race.gif" alt="racestack overtaking on the built-in simulator, seen in UR Pitwall" width="100%">
@@ -69,6 +69,9 @@ UNICORN Racing의 1/10 자율주행 레이싱 스택을 Rust로 옮긴 것이다
 | `docker/` | 빌드·실행 이미지 `unicorn-rust:jazzy` (ROS 2 Jazzy + Rust) |
 | `baseline/` | 원래 스택과 같은 값을 내는지 비교하는 fixture와 생성 스크립트 |
 | `zoo/` | 알고리즘 동물원 (같은 슬롯 뒤에 여러 제어기·플래너) |
+| `stack/` | 노드가 읽는 데이터: 트랙 지도, 차량·계획·제어 설정 (연구실 스택에서 가져옴) |
+| `cars/` | 차마다 폴더 하나: ur-pit 설정, 센서 launch, 지도, 프리셋 |
+| `bin/ur` | 차 명령: `ur up`, `ur down`, `ur password-reset`, `ur deploy`, `ur build` |
 | `docs/` | 노드 목록(`NODES.md`), 옮긴 기록(`PORTING.md`), 고친 것(`FIXES.md`) |
 
 | 크레이트 | 내용 |
@@ -92,7 +95,7 @@ UNICORN Racing의 1/10 자율주행 레이싱 스택을 Rust로 옮긴 것이다
 아래 글을 코딩 에이전트(Claude Code, Codex, Gemini CLI 등)에 붙여 넣는다.
 
 ```text
-https://github.com/unicorn-racing/racestack 을 submodule과 함께 받고 README.ko.md를 읽은 뒤 "설치와 실행 → 직접"을 따라
+https://github.com/unicorn-racing/ur-racestack 을 submodule과 함께 받고 README.ko.md를 읽은 뒤 "설치와 실행 → 직접"을 따라
 설치하라. 지도 f에서 60초 시뮬레이터 주행으로 확인하고 lap_times_s를 알려 달라. sudo를 쓰기 전에는 먼저 물어보라.
 ```
 
@@ -103,7 +106,7 @@ https://github.com/unicorn-racing/racestack 을 submodule과 함께 받고 READM
 #### 받기
 
 ```bash
-git clone --recurse-submodules https://github.com/unicorn-racing/racestack.git unicorn-rs
+git clone --recurse-submodules https://github.com/unicorn-racing/ur-ur-racestack.git unicorn-rs
 cd unicorn-rs
 ```
 
@@ -141,11 +144,26 @@ docker/run.sh python3 ros/run_scenario.py --duration 60 --out /work/unicorn-rs/s
 ```
 
 결과는 화면과 `scenario.json`(`lap_times_s`, 토픽 주기, CPU)에 나온다. 지도 `f`에서 랩 약 18.5초다.
-`docker/run.sh`는 위 폴더(`unicorn_rust_project/`)를 컨테이너의 `/work`에 붙이므로, 결과 경로는 `/work/...`로 준다.
+`docker/run.sh`는 이 저장소를 컨테이너의 `/work/unicorn-rs`에 붙이므로, 결과 경로는 `/work/...`로 준다.
 
 RViz나 UR Pitwall로 보기: `ros/view_race.sh --help`.
 Isaac Sim 시뮬레이터 위에서 돌리기: [`unicorn-racing/sim`](https://github.com/unicorn-racing/sim)의 TUTORIAL 2부.
 
+### 실차에서, ur-pit과 함께
+
+차는 이미지 하나(`docker/Dockerfile.car`: 조직 fork에 고정한 드라이버, ROS 2 Jazzy, Caddy)로 돌고, RViz와 rqt 대신 브라우저의
+[ur-pit](https://github.com/unicorn-racing/ur-pit)을 씁니다: 모듈 켜고 끄기, ROS 토픽, 그래프, 파라미터와 프리셋, 백, 지도,
+터미널, E-STOP.
+
+```bash
+bin/ur install && ur password-reset && ur up      # 차에서: https://<차>.local/ 의 ur-pit, 켤 때마다 자동 시작
+ur deploy <user>@<차> --build                     # 노트북에서: 인터넷 없이 코드를 차로 (먼저 ur fetch)
+```
+
+차 설정, 센서, 첫 주행 체크리스트: [cars/unicorn3/](cars/unicorn3/README.md). 대회장에서 지도 만들기(저장, 정리, 레이스라인):
+[docs/MAPS.ko.md](docs/MAPS.ko.md). 구조: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 미들웨어: [docs/DDS.md](docs/DDS.md),
+지연: [docs/LATENCY.md](docs/LATENCY.md).
+
 ## 라이선스
 
-이 저장소의 코드는 MIT다(`LICENSE`). submodule은 각자의 라이선스를 따른다: `crates/unicorn-slam`(lidar2d-slam)은 Cartographer를 옮긴 코드가 있어 Apache-2.0, `pitwall`은 MIT(글꼴은 SIL OFL).
+이 저장소의 코드는 MIT다(`LICENSE`). submodule은 각자의 라이선스를 따른다: `crates/unicorn-slam`(lidar2d-slam)은 Cartographer를 옮긴 코드가 있어 Apache-2.0, `pitwall`은 MIT(글꼴은 SIL OFL). 다른 프로젝트에서 온 것(ForzaETH race_stack, 연구실 스택): [NOTICE.md](NOTICE.md).

@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- Control Board module "traffic" (docs/CONTROL_BOARD.md). Same nodes and parameters as race_sim.launch.xml;
+     ros/config/control_board/*.yaml starts and stops this file as one unit. -->
+<launch>
+  <arg name="map" default="f"/>
+  <arg name="fixes" default="none"/>
+  <arg name="mode" default="path"/>
+  <arg name="start_with_opp" default="false"/>
+  <let name="share"    value="$(find-pkg-share stack_master)"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
+  <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
+  <let name="config"   value="$(var share)/config"/>
+  <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
+  <node pkg="unicorn_nodes" exec="opponent_vehicle" name="opponent_vehicle" output="screen">
+    <param name="map_path" value="$(var map_yaml)"/>
+    <param name="ego_odom_topic" value="/car_state/odom"/>
+    <param name="start_with_opp" value="$(var start_with_opp)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="opponent_controller" name="opponent_controller" output="screen">
+    <param name="map_path" value="$(var map_yaml)"/>
+    <param name="mode" value="$(var mode)"/>
+  </node>
+  <node pkg="unicorn_nodes" exec="static_obstacle_manager" name="static_obstacle_manager" output="screen"/>
+</launch>

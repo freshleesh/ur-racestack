@@ -6,7 +6,7 @@
   </picture>
 </p>
 
-<h1 align="center">racestack</h1>
+<h1 align="center">ur-racestack</h1>
 
 <p align="center"><b>UNICORN Racing's 1/10 autonomous racing stack, in Rust</b></p>
 
@@ -20,7 +20,7 @@
 
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
-<p align="center"><sub><b>racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
+<p align="center"><sub><b>ur-racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
   <img src="docs/img/race.gif" alt="racestack overtaking on the built-in simulator, seen in UR Pitwall" width="100%">
@@ -69,6 +69,9 @@ and the same config files. The algorithms are Cargo crates that do not depend on
 | `docker/` | Build and run image `unicorn-rust:jazzy` (ROS 2 Jazzy + Rust) |
 | `baseline/` | Fixtures and generator scripts that check the output matches the original stack |
 | `zoo/` | Algorithm zoo (several controllers and planners behind the same slot) |
+| `stack/` | Data the nodes read: track maps, vehicle, planner and controller config (from the lab stack) |
+| `cars/` | One folder per car: ur-pit config, sensor launch files, maps, presets |
+| `bin/ur` | Car commands: `ur up`, `ur down`, `ur password-reset`, `ur deploy`, `ur build` |
 | `docs/` | Node list (`NODES.md`), porting log (`PORTING.md`), fixes (`FIXES.md`) |
 
 | Crate | Contents |
@@ -92,7 +95,7 @@ and the same config files. The algorithms are Cargo crates that do not depend on
 Paste this into a coding agent (Claude Code, Codex, Gemini CLI, …):
 
 ```text
-Clone https://github.com/unicorn-racing/racestack (with submodules), read README.md, and set it up following
+Clone https://github.com/unicorn-racing/ur-racestack (with submodules), read README.md, and set it up following
 "Install and run -> By hand". Check it with the 60 s simulator run on map f and report lap_times_s.
 Ask before using sudo.
 ```
@@ -104,7 +107,7 @@ Expect laps of about 18.3 s on map `f`.
 #### Get the code
 
 ```bash
-git clone --recurse-submodules https://github.com/unicorn-racing/racestack.git unicorn-rs
+git clone --recurse-submodules https://github.com/unicorn-racing/ur-ur-racestack.git unicorn-rs
 cd unicorn-rs
 ```
 
@@ -143,11 +146,26 @@ docker/run.sh python3 ros/run_scenario.py --duration 60 --out /work/unicorn-rs/s
 ```
 
 Results are printed on screen and written to `scenario.json` (`lap_times_s`, topic rates, CPU). On map `f` a lap takes about 18.5 s.
-`docker/run.sh` mounts the folder above (`unicorn_rust_project/`) as `/work` in the container, so give result paths as `/work/...`.
+`docker/run.sh` mounts this repository as `/work/unicorn-rs` in the container, so give result paths as `/work/...`.
 
 To watch in RViz or UR Pitwall: `ros/view_race.sh --help`.
 To run on the Isaac Sim simulator: part 2 of the TUTORIAL in [`unicorn-racing/sim`](https://github.com/unicorn-racing/sim).
 
+### On a car, with ur-pit
+
+The car runs one image (`docker/Dockerfile.car`: drivers pinned to the org's forks, ROS 2 Jazzy, Caddy) and
+[ur-pit](https://github.com/unicorn-racing/ur-pit) in the browser instead of RViz and rqt: modules on and off, ROS
+topics, plots, parameters with presets, bags, maps, a terminal, E-STOP.
+
+```bash
+bin/ur install && ur password-reset && ur up      # on the car: ur-pit at https://<car>.local/, at every power-on
+ur deploy <user>@<car> --build                    # from a laptop: code to the car without internet (ur fetch first)
+```
+
+The car's profile, sensors and first-drive checklist: [cars/unicorn3/](cars/unicorn3/README.md). Track maps at the
+track (save, clean, raceline): [docs/MAPS.md](docs/MAPS.md). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
+middleware: [docs/DDS.md](docs/DDS.md), latency: [docs/LATENCY.md](docs/LATENCY.md).
+
 ## License
 
-The code in this repository is MIT (`LICENSE`). Submodules follow their own licenses: `crates/unicorn-slam` (lidar2d-slam) is Apache-2.0 because it contains code ported from Cartographer; `pitwall` is MIT (fonts under SIL OFL).
+The code in this repository is MIT (`LICENSE`). Submodules follow their own licenses: `crates/unicorn-slam` (lidar2d-slam) is Apache-2.0 because it contains code ported from Cartographer; `pitwall` is MIT (fonts under SIL OFL). What comes from other projects (ForzaETH race_stack, the lab stacks): [NOTICE.md](NOTICE.md).

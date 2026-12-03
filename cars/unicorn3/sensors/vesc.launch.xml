@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<!-- VESC: driver, ackermann -> VESC, wheel odometry (as the lab stack's low_level, without simple_mux). -->
+<launch>
+  <!-- Stable device name from the car's udev rule (STMicroelectronics -> /dev/VESC); ttyACMn order changes with the IMU. -->
+  <arg name="port" default="/dev/VESC"/>
+  <let name="cfg" value="/work/unicorn-rs/ros/.install/share/stack_master/config/CAR/vehicle_config.yaml"/>
+  <group>
+    <push_ros_namespace namespace="vesc"/>
+    <node pkg="vesc_driver" exec="vesc_driver_node" name="vesc_driver_node" output="screen"><param from="$(var cfg)"/><param name="port" value="$(var port)"/></node>
+    <include file="$(find-pkg-share vesc_ackermann)/launch/ackermann_to_vesc_node.launch.xml"><arg name="vesc_config" value="$(var cfg)"/></include>
+    <include file="$(find-pkg-share vesc_ackermann)/launch/vesc_to_odom_node.launch.xml"><arg name="vesc_config" value="$(var cfg)"/></include>
+  </group>
+</launch>

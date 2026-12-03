@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# ur: short commands for a racestack car running ur-pit. The car is picked by hostname
+# (cars/<hostname>/ur_pit.sh; override with UR_CAR=name).
+#
+#   ur password-reset   set or change the car's password (asked twice). Applies at once, no restart;
+#                       everyone logged in is logged out.
+#   ur up               start ur-pit now and at every power-on (until ur down)
+#   ur down             stop ur-pit and everything it started; stays off after a reboot
+#   ur status           running or not, password set or not, the address to open
+#   ur logs             follow the board's log (Ctrl-C to leave)
+#   ur install          put `ur` on this user's PATH (~/.local/bin/ur)
+#   ur fetch            (on the car, with internet, before travelling) download every crate the builds need
+#   ur build            (on the car) build racestack in the car image, offline (after ur fetch)
+#   ur deploy <user>@<car> [--build]
+#                       (on a laptop) send the committed code of this branch to the car without internet
+#                       (git bundle over ssh; submodules as files), then optionally build there
+# From a laptop: ssh -t <user>@<car> .local/bin/ur password-reset
+set -euo pipefail
+ROOT=$(cd "$(dirname "$(realpath "$0")")/.." && pwd)
+CAR=${UR_CAR:-$(hostname)}
+PIT="$ROOT/cars/$CAR/ur_pit.sh"
+PWFILE=${UR_PIT_PASSWORD_FILE:-$HOME/.config/ur-pit/password}
+C=ur-pit-car
+need_car() { [ -x "$PIT" ] || { echo "ur: no car profile for '$CAR' ($PIT); set UR_CAR=<name>" >&2; exit 1; }; }
+case "${1:-help}" in
+  password-reset|password)
+    need_car; "$PIT" password
+    # A board started before there was a password does not ask for one yet.
+    if docker inspect "$C" >/dev/null 2>&1 && ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$C" | grep -q '^UR_PIT_PASSWORD_FILE='; then
+      echo "the running ur-pit was started without a password: run 'ur up' to switch to it"
+    fi ;;
+  up|boot|down) need_car; exec "$PIT" "$1" ;;   # boot = up (old name)
+  status)
+    state=$(docker inspect -f '{{.State.Status}} since {{.State.StartedAt}}, at power-on: {{if eq .HostConfig.RestartPolicy.Name "unless-stopped"}}starts{{else}}does NOT start{{end}}' "$C" 2>/dev/null || echo "not running")
+    echo "car:      $CAR"
+    echo "ur-pit:   $state"
+    if [ -s "$PWFILE" ]; then echo "password: set ($PWFILE)"; else echo "password: NOT set (ur password-reset)"; fi
+    echo "open:     http://$CAR.local:${UR_PIT_PORT:-7600}/   or   http://$(hostname -I | awk '{print $1}'):${UR_PIT_PORT:-7600}/" ;;
+  logs) exec docker logs -f --tail 50 "$C" ;;
+  install)
+    mkdir -p "$HOME/.local/bin"; ln -sf "$ROOT/bin/ur" "$HOME/.local/bin/ur"
+    echo "installed: ~/.local/bin/ur -> $ROOT/bin/ur"
+    case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "open a new terminal (or log in again) so ~/.local/bin is on PATH";; esac ;;
+  fetch)
+    cd "$ROOT"
+    export UR_IMAGE=${UR_IMAGE:-unicorn-car:jazzy}
+    docker/run.sh bash -c 'cargo fetch --manifest-path /work/unicorn-rs/Cargo.toml && cargo fetch --manifest-path /work/unicorn-rs/ros/Cargo.toml'
+    echo "crates fetched into ros/.cargo-home: 'ur build' works offline now" ;;
+  build)
+    cd "$ROOT"
+    export UR_IMAGE=${UR_IMAGE:-unicorn-car:jazzy} CARGO_NET_OFFLINE=${CARGO_NET_OFFLINE:-true}
+    docker/run.sh ros/install.sh || { echo "build failed; offline and a crate missing? run 'ur fetch' once with internet"; exit 1; }
+    docker/run.sh env CARGO_TARGET_DIR=/work/unicorn-rs/target/slam-ros JOBS="$(nproc)" bash ros/slam_install.sh
+    echo "built. Restart the changed modules in ur-pit (or 'ur up' for the board itself)." ;;
+  deploy)
+    target=${2:?usage: ur deploy <user>@<car> [--build]}
+    remote=${UR_CAR_REPO:-racestack/unicorn-rs}     # the car's checkout, relative to its home
+    cd "$ROOT"
+    [ -z "$(git status --porcelain --untracked-files=no -- . ':!pitwall' ':!crates/unicorn-slam')" ] || echo "ur: uncommitted changes are NOT sent (commit them first)"
+    br=$(git rev-parse --abbrev-ref HEAD)
+    tmp=$(mktemp -d)
+    git bundle create -q "$tmp/racestack.bundle" "$br"
+    ssh "$target" "mkdir -p /tmp/ur-deploy"
+    scp -q "$tmp/racestack.bundle" "$target:/tmp/ur-deploy/"
+    rm -r "$tmp"
+    # Fast-forward only: a car with its own commits stops here instead of losing them.
+    ssh "$target" "set -e; cd $remote; git fetch -q /tmp/ur-deploy/racestack.bundle '$br:refs/remotes/laptop/$br'
+      git checkout -q '$br' 2>/dev/null || git checkout -q -b '$br' 'refs/remotes/laptop/$br'
+      git merge -q --ff-only 'refs/remotes/laptop/$br' && echo \"car: \$(git log --oneline -1)\""
+    for sm in pitwall crates/unicorn-slam; do
+      rsync -a --exclude=.git --exclude=/target "$sm/" "$target:$remote/$sm/"
+    done
+    echo "sent $br ($(git log --oneline -1)) to $target:$remote"
+    if [ "${3:-}" = --build ]; then ssh -t "$target" "cd $remote && bin/ur build"; else echo "build on the car: ssh -t $target '$remote/bin/ur build'"; fi ;;
+  help|-h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) echo "ur: unknown command '$1' (ur help)" >&2; exit 1 ;;
+esac

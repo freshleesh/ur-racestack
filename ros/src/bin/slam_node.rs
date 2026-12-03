@@ -681,6 +681,22 @@ fn main() -> NodeResult {
     };
     let (map_tx, map_rx) = mpsc::channel();
     let map_pub = node.create_publisher::<OccupancyGrid>("/map", unicorn_nodes::latched_qos())?;
+    // Localization: publish the map once (latched) so viewers (ur-pit, RViz) show it. A .pbstream written by
+    // /slam/write_map has its global grid beside it as <stem>.yaml; a ROS map .yaml is shown as it is.
+    if !mapping {
+        let p = std::path::Path::new(&map_path);
+        let shown = if p.extension().is_some_and(|e| e == "yaml") { Some(p.to_path_buf()) } else { Some(p.with_extension("yaml")).filter(|y| y.is_file()) };
+        match shown.map(|y| (FrozenMap::load(&y, options.local.submaps.resolution), y)) {
+            Some((Ok(m), y)) => {
+                if let Some((_, s)) = m.submaps.first() {
+                    let _ = map_pub.publish(&occupancy_msg(&OccupancyImage::from_grid(&s.grid)));
+                    r2r::log_info!(&logger, "published {} on /map", y.display());
+                }
+            }
+            Some((Err(e), y)) => r2r::log_warn!(&logger, "{}: {e}; /map not published", y.display()),
+            None => r2r::log_info!(&logger, "no <stem>.yaml beside {map_path}; /map not published"),
+        }
+    }
     let pending_initial = y
         .get("initial_pose")
         .and_then(|v| v.as_sequence())
@@ -896,7 +912,11 @@ fn main() -> NodeResult {
                 },
             )?;
         }
-        let out = str_or(&y, "map_output", "/tmp/unicorn_slam_map");
+        // map_output may be changed while mapping (`ros2 param set`, ur-pit "Save map as"): read at each call.
+        let out_default = str_or(&y, "map_output", "/tmp/unicorn_slam_map");
+        let (param_handler, _param_events) = node.make_parameter_handler()?;
+        sp.spawn_local(param_handler)?;
+        let node_params = node.params.clone();
         let mut srv =
             node.create_service::<Trigger::Service>("/slam/write_map", QosProfile::default())?;
         let s = state.clone();
@@ -910,7 +930,13 @@ fn main() -> NodeResult {
                     (st.mapper.as_mut().map(|m| m.finish_async()), st.logger.clone())
                 };
                 let (tx, rx) = futures::channel::oneshot::channel::<Trigger::Response>();
-                let out = out.clone();
+                let out = match node_params.lock().ok().and_then(|p| p.get("map_output").map(|x| x.value.clone())) {
+                    Some(r2r::ParameterValue::String(v)) if !v.is_empty() => v,
+                    _ => out_default.clone(),
+                };
+                if let Some(d) = std::path::Path::new(&out).parent() {
+                    let _ = std::fs::create_dir_all(d);
+                }
                 std::thread::spawn(move || {
                     let res = match fin.and_then(|r| r.recv().ok()) {
                         Some(f) => write_map_files(&f, &out, resolution),
