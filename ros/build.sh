@@ -21,5 +21,5 @@ if [ "$NEED_BUILD" = 1 ]; then
   (cd .msgs && colcon build --symlink-install --event-handlers console_direct- 2>&1 | tail -3)
 fi
 source .msgs/install/setup.bash
-export IDL_PACKAGE_FILTER="std_msgs;geometry_msgs;nav_msgs;sensor_msgs;ackermann_msgs;ur_msgs;builtin_interfaces;visualization_msgs;tf2_msgs;rcl_interfaces;action_msgs;unique_identifier_msgs;lifecycle_msgs;service_msgs;type_description_interfaces;std_srvs;frenet_conversion_msgs;cartographer_ros_msgs;vesc_msgs"
+export IDL_PACKAGE_FILTER="std_msgs;geometry_msgs;nav_msgs;sensor_msgs;ackermann_msgs;ur_msgs;builtin_interfaces;visualization_msgs;tf2_msgs;rcl_interfaces;action_msgs;unique_identifier_msgs;lifecycle_msgs;service_msgs;type_description_interfaces;std_srvs;diagnostic_msgs;frenet_conversion_msgs;cartographer_ros_msgs;vesc_msgs"
 cargo build --release "$@"

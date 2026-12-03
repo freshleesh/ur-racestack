@@ -23,6 +23,7 @@
     <param name="odom_topic" value="/vesc/odom"/>
     <param name="imu_topic" value="$(var imu_topic)"/>
     <param name="use_odometry" value="true"/>
+    <param name="odom_timeout_s" value="0.2"/>
     <param name="odom_speed_only" value="$(eval '\'$(var imu_topic)\' != \'\'')"/>
     <param name="odom_speed_scale" value="1.0855"/>
     <param name="base_frame" value="base_link"/>

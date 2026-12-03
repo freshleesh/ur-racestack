@@ -17,8 +17,15 @@
 //! docs/slam/RESULTS.md §8.7; also copied into the Odometry output's pose.covariance),
 //! `odom_out_topic` (nav_msgs/Odometry in `map`, "" = off; e.g. `/car_state/odom` to feed the
 //! driver directly in sim), optional TF map->base_link (`publish_to_tf`, default false: the EKF
-//! owns it, as in the stack), `/slam/latency_ms` (Float32, per scan).
+//! owns it, as in the stack), `/slam/latency_ms` (Float32, per scan), `/diagnostics`
+//! (diagnostic_msgs/DiagnosticArray at 1 Hz, status `slam_node`: odometry, scan and IMU age by
+//! receive time, initial pose, lost scans, map score, slip gate; ERROR while odometry or scans are
+//! stale, WARN while lost or without an initial pose).
 //! Parameters: `map_path` (.pbstream or ROS map .yaml, required), `use_odometry` (true),
+//! `odom_timeout_s` (0 = off; car 0.2: odometry older than this is not used to predict, the
+//! front end falls back to the matched poses, `/diagnostics` goes ERROR, and `odom_out_topic`
+//! and TF, published from the odometry callback, stop until it is back; the controller's and
+//! the drive gate's own staleness checks then stop the car. Localizer::set_odometry_timeout),
 //! `initial_pose` ([x, y, yaw], optional), `initial_pose_topic` (Odometry topic whose first
 //! message sets the initial pose, e.g. the simulator's truth for an automatic start; "" = off),
 //! `base_frame` (base_link), `relocalization` (true: when lost, an ambiguity-checked full-map
@@ -73,6 +80,7 @@
 use futures::executor::LocalPool;
 use futures::task::LocalSpawnExt;
 use futures::StreamExt;
+use r2r::diagnostic_msgs::msg::{DiagnosticArray, DiagnosticStatus, KeyValue};
 use r2r::geometry_msgs::msg::{PoseStamped, PoseWithCovarianceStamped};
 use r2r::nav_msgs::msg::{MapMetaData, OccupancyGrid, Odometry};
 use r2r::sensor_msgs::msg::{Imu, LaserScan};
@@ -145,6 +153,15 @@ struct State {
     odom_pub: Option<Publisher<Odometry>>,
     tf_pub: Option<Publisher<TFMessage>>,
     lat_pub: Publisher<Float32>,
+    /// Odometry timeout [s] (0 = off): `odom_timeout_s`.
+    odom_timeout: f64,
+    /// Receive times of the last odometry and IMU message, and the last localization quality
+    /// (map score, lost scans), for `/diagnostics`.
+    last_odom_wall: Option<Instant>,
+    last_imu_wall: Option<Instant>,
+    last_map_score: Option<f32>,
+    imu_used: bool,
+    diag_pub: Publisher<DiagnosticArray>,
     logger: String,
     reloc_tx: mpsc::Sender<RelocOutcome>,
     reloc_rx: mpsc::Receiver<RelocOutcome>,
@@ -175,6 +192,7 @@ impl State {
             if self.threaded_graph {
                 m.use_threaded_graph();
             }
+            m.local.set_odometry_timeout(self.odom_timeout);
             self.mapper = Some(m);
             r2r::log_info!(
                 &self.logger,
@@ -198,6 +216,7 @@ impl State {
         let mut loc = Localizer::new(map, self.options, Pose2::new(t[0], t[1], t[2]));
         loc.async_relocalization = true;
         loc.output_ramp = self.output_ramp;
+        loc.set_odometry_timeout(self.odom_timeout);
         if self.threaded_graph {
             loc.use_threaded_graph();
         }
@@ -318,6 +337,7 @@ impl State {
             );
         }
         let Some(r) = r else { return };
+        self.last_map_score = Some(r.map_score);
         let stamp = convert::stamp_of(r.time);
         let mut ps = PoseStamped {
             header: Header {
@@ -512,6 +532,91 @@ fn occupancy_msg(img: &OccupancyImage) -> OccupancyGrid {
 }
 
 impl State {
+    /// One `slam_node` status for `/diagnostics` (1 Hz). Ages are by receive time (wall clock),
+    /// so a stopped driver shows even when no message stamps arrive.
+    fn diagnostics(&self) -> DiagnosticStatus {
+        let now = Instant::now();
+        let age = |w: Option<Instant>| w.map(|w| (now - w).as_secs_f64());
+        let odom_age = age(self.last_odom_wall);
+        let scan_age = age(self.last_scan_wall);
+        let imu_age = age(self.last_imu_wall);
+        let fmt = |a: Option<f64>| a.map_or("never".to_string(), |a| format!("{a:.3}"));
+        let odom_stale = self.options.use_odometry
+            && self.odom_timeout > 0.0
+            && odom_age.is_none_or(|a| a > self.odom_timeout);
+        let scan_stale = scan_age.is_none_or(|a| a > 0.5);
+        let (initialised, lost, gate) = match self.loc.as_ref() {
+            Some(l) => (l.has_initial_pose(), l.lost_scans(), Some(l.slip_gate_open())),
+            None => (false, 0, None),
+        };
+        let mut problems: Vec<String> = Vec::new();
+        // diagnostic_msgs levels (r2r generates the constants as an enum).
+        let (ok, warn, error) = (
+            DiagnosticStatus::OK as u8,
+            DiagnosticStatus::WARN as u8,
+            DiagnosticStatus::ERROR as u8,
+        );
+        let mut level = ok;
+        if odom_stale {
+            level = error;
+            // Localization publishes the state from the odometry callback, so it stops; mapping
+            // publishes it per scan (scan matching only meanwhile).
+            problems.push(format!(
+                "odometry stale ({} s > {} s): not predicting with it; {}",
+                fmt(odom_age),
+                self.odom_timeout,
+                if self.mapping {
+                    "mapping on scan matching only"
+                } else {
+                    "state output stopped"
+                }
+            ));
+        }
+        if scan_stale {
+            level = error;
+            problems.push(format!("no scan for {} s", fmt(scan_age)));
+        }
+        if !self.mapping && !initialised {
+            level = level.max(warn);
+            problems.push("no initial pose".into());
+        }
+        if lost > 0 {
+            level = level.max(warn);
+            problems.push(format!("lost for {lost} scans"));
+        }
+        let kv = |k: &str, v: String| KeyValue {
+            key: k.into(),
+            value: v,
+        };
+        DiagnosticStatus {
+            level,
+            name: "slam_node".into(),
+            message: if problems.is_empty() {
+                "ok".into()
+            } else {
+                problems.join("; ")
+            },
+            hardware_id: String::new(),
+            values: vec![
+                kv("mode", if self.mapping { "mapping" } else { "localization" }.into()),
+                kv("odom_age_s", fmt(odom_age)),
+                kv("odom_timeout_s", format!("{}", self.odom_timeout)),
+                kv("scan_age_s", fmt(scan_age)),
+                kv(
+                    "imu_age_s",
+                    if self.imu_used { fmt(imu_age) } else { "unused".into() },
+                ),
+                kv("initial_pose", initialised.to_string()),
+                kv("lost_scans", lost.to_string()),
+                kv(
+                    "map_score",
+                    self.last_map_score.map_or("none".into(), |s| format!("{s:.3}")),
+                ),
+                kv("slip_gate_open", gate.map_or("n/a".into(), |g| g.to_string())),
+            ],
+        }
+    }
+
     /// `odom_out_topic` and TF: pose with a body-frame twist, as the gym bridge's /car_state/odom.
     fn publish_state(&self, time: f64, pose: Pose2, v_map: [f64; 2], yaw_rate: f64) {
         let stamp = convert::stamp_of(time);
@@ -563,6 +668,7 @@ impl State {
     }
 
     fn odometry(&mut self, time: f64, pose: Pose2) {
+        self.last_odom_wall = Some(Instant::now());
         if let Some(m) = self.mapper.as_mut() {
             m.add_odometry(OdometrySample { time, pose });
             return;
@@ -754,6 +860,12 @@ fn main() -> NodeResult {
             None
         },
         lat_pub: node.create_publisher::<Float32>("/slam/latency_ms", q())?,
+        odom_timeout: f64_or(&y, "odom_timeout_s", 0.0).max(0.0),
+        last_odom_wall: None,
+        last_imu_wall: None,
+        last_map_score: None,
+        imu_used: !imu_topic.is_empty(),
+        diag_pub: node.create_publisher::<DiagnosticArray>("/diagnostics", q())?,
         logger: logger.clone(),
         reloc_tx,
         reloc_rx,
@@ -798,6 +910,7 @@ fn main() -> NodeResult {
         let (sy, cy) = imu_yaw.sin_cos();
         on_msg::<Imu, _>(&mut node, &sp, &imu_topic, sensor_qos(), move |m| {
             let mut st = s.borrow_mut();
+            st.last_imu_wall = Some(Instant::now());
             let t = convert::stamp_secs(&m.header.stamp);
             let gyro = ImuSample {
                 time: t,
@@ -956,6 +1069,20 @@ fn main() -> NodeResult {
             }
         })?;
     }
+    let s = state.clone();
+    on_timer(&mut node, &sp, std::time::Duration::from_secs(1), move || {
+        let st = s.borrow();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        let _ = st.diag_pub.publish(&DiagnosticArray {
+            header: Header {
+                stamp: convert::stamp_of(now),
+                frame_id: String::new(),
+            },
+            status: vec![st.diagnostics()],
+        });
+    })?;
     let s = state.clone();
     on_msg::<TFMessage, _>(&mut node, &sp, "/tf", tf::dynamic_qos(), move |m| {
         let t = Instant::now();
