@@ -69,7 +69,7 @@ docker run -d --name "$C" "${RESTART[@]}" --init --network host --ipc host --use
   -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-1}" -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -e CYCLONEDDS_URI=file:///work/unicorn-rs/cars/unicorn3/cyclonedds-local.xml -e ROS_LOG_DIR=/tmp/roslog \
   -e UR_PIT_WEB_DIR=/urpit-web -v "$STACK:/work" -v "$BIN:/urpit-bin:ro" -v "$WEB:/urpit-web:ro" -v "$CADDY_DIR:/urpit-caddy" \
-  -e UR_PIT_HTTPS_PORT=443 -e UR_PIT_CA_CERT=/urpit-caddy/data/pki/authorities/local/root.crt \
+  -e UR_PIT_HTTPS_PORT=443 -e UR_PIT_CA_CERT=/urpit-caddy/data/pki/authorities/local/root.crt -e UR_PIT_TERMINAL=1 \
   -v "$(dirname "$(realpath "$PWFILE")"):/urpit-secret:ro" -e UR_PIT_PASSWORD_FILE="/urpit-secret/$(basename "$PWFILE")" -w /work/unicorn-rs \
   unicorn-car:jazzy bash -c "source /opt/ros/jazzy/setup.bash; source /opt/unicorn_drivers/install/setup.bash
     source ros/.msgs/install/setup.bash
