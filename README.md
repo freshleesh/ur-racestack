@@ -92,58 +92,36 @@ and the same config files. The algorithms are Cargo crates that do not depend on
 Paste this into a coding agent (Claude Code, Codex, Gemini CLI, …):
 
 ```text
-Clone https://github.com/unicorn-racing/racestack and read its README.md.
-Set it up on this machine following "Install and run → By hand":
-clone the original stack next to it, build the crates and the ROS 2 nodes in Docker.
-Check it with the 60-second built-in simulator run on map f (ros/run_scenario.py)
-and report lap_times_s from scenario.json.
+Clone https://github.com/unicorn-racing/racestack (with submodules), read README.md, and set it up following
+"Install and run -> By hand". Check it with the 60 s simulator run on map f and report lap_times_s.
 Ask before using sudo.
 ```
 
-The agent clones both repositories into the same parent folder, builds the crates, the Docker image and the ROS 2 nodes, then runs the built-in simulator for 60 seconds.
-Afterwards, check that the folder layout matches the one in "By hand" below and that `lap_times_s` in `scenario.json` is about 18.5 s on map `f`.
+Expect laps of about 18.3 s on map `f`.
 
 ### By hand
 
 #### Get the code
 
-**Put the original stack next to it.** Maps, configs (`stack_master`) and some message packages are read from the original stack. Name the folder `unicorn-rs`.
-The scripts assume `/work/unicorn-rs` and `/work/unicorn-racing-stack`.
-
 ```bash
-mkdir -p ~/unicorn_rust_project && cd ~/unicorn_rust_project
-git clone --recurse-submodules -b v0.1.0-beta https://github.com/unicorn-racing/racestack.git unicorn-rs
-git clone https://github.com/HMCL-UNIST/unicorn-racing-stack.git
-git -C unicorn-racing-stack checkout 8ce1ea5     # commit of the original stack that v0.1.0-beta was checked against
+git clone --recurse-submodules https://github.com/unicorn-racing/racestack.git unicorn-rs
+cd unicorn-rs
 ```
 
-Both folders must be **real folders** (not symlinks), because `docker/run.sh` mounts their parent folder as `/work` in the container.
-
-```
-unicorn_rust_project/
-├── unicorn-rs/               ← this repository
-└── unicorn-racing-stack/     ← original stack (maps, stack_master configs, messages)
-```
+Everything needed is in this repository (track maps and configs in `stack/`, message packages in `ros/msgs/`).
+Scripts use `/work/unicorn-rs` inside the container.
 
 #### Build
 
 Algorithm crates (host, Rust stable):
 
 ```bash
-cd unicorn-rs
 cargo build --release
 cargo test --workspace        # slow in debug (about 20 min including compilation, 16 jobs on 32 cores)
 ```
 
-Some tests read configs and maps from the original stack (`../unicorn-racing-stack`). Without the folder layout above, they fail at compile time.
-
-Known failures (v0.1.0-beta, 4 of 522 tests):
-
-| Test | Reason |
-|---|---|
-| `unicorn-next` `behaviour`: `lattice_passes_a_slow_car_on_a_wide_straight`, `lattice_stops_when_the_corridor_is_blocked` | Integer overflow check in debug builds (`src/world.rs:320`) |
-| `unicorn-planner` `golden_planner::nothing_panics_on_bad_input` | Integer overflow check in debug builds (`src/recovery.rs:232`) |
-| `unicorn-planner` `golden_planner::local_yaml_loads_the_values_the_launch_uses` | Reads a sibling folder `../creating_autonomous_car` that is not in the repository |
+Known failures in debug builds only (integer overflow checks): `unicorn-next` `behaviour` (2 lattice tests) and
+`unicorn-planner` `golden_planner::nothing_panics_on_bad_input`. `cargo test --release` passes them.
 
 ROS 2 nodes (Docker; no ROS needed on the host):
 

@@ -92,58 +92,34 @@ UNICORN Racing의 1/10 자율주행 레이싱 스택을 Rust로 옮긴 것이다
 아래 글을 코딩 에이전트(Claude Code, Codex, Gemini CLI 등)에 붙여 넣는다.
 
 ```text
-Clone https://github.com/unicorn-racing/racestack and read its README.md.
-Set it up on this machine following "Install and run → By hand":
-clone the original stack next to it, build the crates and the ROS 2 nodes in Docker.
-Check it with the 60-second built-in simulator run on map f (ros/run_scenario.py)
-and report lap_times_s from scenario.json.
-Ask before using sudo.
+https://github.com/unicorn-racing/racestack 을 submodule과 함께 받고 README.ko.md를 읽은 뒤 "설치와 실행 → 직접"을 따라
+설치하라. 지도 f에서 60초 시뮬레이터 주행으로 확인하고 lap_times_s를 알려 달라. sudo를 쓰기 전에는 먼저 물어보라.
 ```
 
-에이전트는 두 저장소를 받아 같은 상위 폴더에 두고, 크레이트와 Docker 이미지, ROS 2 노드를 빌드한 뒤 내장 시뮬레이터를 60초 돌린다.
-끝나면 폴더 배치가 아래 "직접"의 것과 같은지, `scenario.json`의 `lap_times_s`가 지도 `f`에서 약 18.5초인지 본다.
+지도 `f`에서 랩이 약 18.3초면 정상이다.
 
 ### 직접
 
 #### 받기
 
-**원래 스택을 옆에 둔다.** 지도, 설정(`stack_master`), 일부 메시지 패키지를 원래 스택에서 읽는다. 폴더 이름은 `unicorn-rs`로 한다.
-스크립트가 `/work/unicorn-rs`와 `/work/unicorn-racing-stack`을 가정한다.
-
 ```bash
-mkdir -p ~/unicorn_rust_project && cd ~/unicorn_rust_project
-git clone --recurse-submodules -b v0.1.0-beta https://github.com/unicorn-racing/racestack.git unicorn-rs
-git clone https://github.com/HMCL-UNIST/unicorn-racing-stack.git
-git -C unicorn-racing-stack checkout 8ce1ea5     # v0.1.0-beta를 확인한 원래 스택의 커밋
+git clone --recurse-submodules https://github.com/unicorn-racing/racestack.git unicorn-rs
+cd unicorn-rs
 ```
 
-두 폴더 모두 **진짜 폴더**여야 한다(symlink 아님). `docker/run.sh`가 두 폴더의 상위 폴더를 컨테이너의 `/work`로 붙이기 때문이다.
-
-```
-unicorn_rust_project/
-├── unicorn-rs/               ← 이 저장소
-└── unicorn-racing-stack/     ← 원래 스택 (지도, stack_master 설정, 메시지)
-```
+필요한 것은 모두 이 저장소에 있다(트랙 지도와 설정은 `stack/`, 메시지 패키지는 `ros/msgs/`). 컨테이너 안의 경로는 `/work/unicorn-rs`다.
 
 #### 빌드
 
 알고리즘 크레이트 (호스트, Rust stable):
 
 ```bash
-cd unicorn-rs
 cargo build --release
 cargo test --workspace        # debug에서는 오래 걸린다 (32코어에서 16 jobs로 컴파일 포함 약 20분)
 ```
 
-시험 가운데 원래 스택(`../unicorn-racing-stack`)의 설정과 지도를 읽는 것이 있다. 위의 폴더 배치가 아니면 컴파일부터 실패한다.
-
-알려진 실패 (v0.1.0-beta, 시험 522개 가운데 4개):
-
-| 시험 | 까닭 |
-|---|---|
-| `unicorn-next` `behaviour`: `lattice_passes_a_slow_car_on_a_wide_straight`, `lattice_stops_when_the_corridor_is_blocked` | debug 빌드의 정수 넘침 검사 (`src/world.rs:320`) |
-| `unicorn-planner` `golden_planner::nothing_panics_on_bad_input` | debug 빌드의 정수 넘침 검사 (`src/recovery.rs:232`) |
-| `unicorn-planner` `golden_planner::local_yaml_loads_the_values_the_launch_uses` | 저장소에 없는 옆 폴더 `../creating_autonomous_car`를 읽는다 |
+debug 빌드에서만 실패하는 시험(정수 넘침 검사): `unicorn-next` `behaviour`의 lattice 시험 2개, `unicorn-planner`
+`golden_planner::nothing_panics_on_bad_input`. `cargo test --release`에서는 통과한다.
 
 ROS 2 노드 (Docker. 호스트에 ROS가 필요 없다):
 
