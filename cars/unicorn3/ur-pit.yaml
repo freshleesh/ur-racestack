@@ -124,8 +124,11 @@ modules:
     grace_s: 10
     requires: [/scan, /vesc/odom, /imu/data]
     provides:
-      - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 10}
-      - {topic: /tracked_pose, type: geometry_msgs/msg/PoseStamped, hz: 10}
+      # Localization: /car_state/odom at the wheel-odometry rate (/vesc/odom, 50 Hz recorded), /tracked_pose at the
+      # scan rate (40 Hz, Hokuyo or GL-5). Mapping: both once per scan the mapper returns (at most 40 Hz). Replay of a
+      # recorded run: /car_state/odom 49.5 Hz.
+      - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 50}
+      - {topic: /tracked_pose, type: geometry_msgs/msg/PoseStamped, hz: 40}
       - {topic: /map, type: nav_msgs/msg/OccupancyGrid, hz: 0}
   - id: track
     name: Track & Frenet
