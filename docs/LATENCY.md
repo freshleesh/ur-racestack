@@ -63,9 +63,48 @@ VESC servo output), and the servo itself rises in 60-80 ms (measured). 100 Hz wo
 the controller on each new pose removes the wait entirely, and **predicting the pose ahead by the identified actuation
 delay (40-80 ms, `next` already estimates it online)** addresses the largest part.
 
+## 2a. Measured in the simulator (2026-12-04, step 1 of section 3)
+
+`ros/latency_probe.py` listens to every topic on the path (raw, best effort, no node changed) and records the
+receive time and header stamp. Run: `race_sim_slam.launch.xml` on the gym (map `f`), the stack's own planners,
+`controller_manager` and `drive_gate` (`mux:=drive_gate`), `localization:=truth` (the controller drives on the
+simulator's `/car_state/odom`, 80 Hz) with `slam_node` alongside on noisy wheel odometry; 120 s recorded, 7 laps
+of 18.27 s, top speed 8.1 m/s. "First output" = time from a new input to the node's next output, the wait for new
+information. Probe overhead is the same for every topic (below 1 ms). One run, so one timer phase (see the gate).
+
+| Hop | First output after a new input: mean / p95 (ms) | Why |
+|---|---|---|
+| `/vesc/odom` → `slam_node` → pose | 1.3 / 3.9 | event-driven: the pose is extrapolated on each wheel odometry message |
+| `/scan` → `slam_node` → pose | 2.7 / 11.5 | scan matching, then the next wheel odometry tick |
+| pose → `frenet_odom_republisher` | 0.2 / 0.4 | event-driven |
+| pose → `controller_manager` (50 Hz timer) | **10.4 / 19.1** | half a period on average, as estimated |
+| command → `drive_gate` (50 Hz timer) | **0.7 / 0.8** in this run | two 50 Hz timers: the gate fires at a fixed phase after the controller, set when both start; here 0.7 ms by chance, in general anywhere in 0-20 ms per start (not measured over starts) |
+| `/scan` → detect + tracking → obstacles | 21.7 / 39.7 | tracking publishes at **25 Hz** in the sim (not 20) |
+| obstacles → `state_machine` (80 Hz timer) | 5.9 / 10.9 | half of 12.5 ms |
+| behavior → `controller_manager` | 9.4 / 18.2 | half a period |
+
+Pose age at the wheel command (gate output ← its controller command ← that command's newest pose): mean 7.4,
+p95 12.5, max 32.0 ms with an 80 Hz pose.
+
+**What this says.**
+- Tracking path (new pose → command to the car): about **11 ms** on average in this run (controller 10.4 + gate 0.7),
+  up to 20 + 20 = 40 ms if the gate's phase is unlucky. The estimate in section 2 (20 / 40 ms) is the average over
+  gate phases; the gate's phase is a lottery at every start, which makes runs differ by up to 20 ms.
+- Decision path (scan → new behavior → command): about 22 + 6 + 9 + 1 = **38 ms** on average. The largest part is
+  tracking's own 25 Hz output, not the state machine's timer.
+- The ROS transport and the event-driven nodes (SLAM output, Frenet) add 0.2-3 ms.
+- On the car `/car_state/odom` comes from `slam_node` at about 50 Hz (one per wheel odometry message); the
+  controller's wait (0-20 ms) is the same.
+
+**Proposal for step 2 (not done; for agreement first).** In order of gain per change: (1) `drive_gate` publishes when
+a command arrives, its timer kept as the watchdog: removes the 0-20 ms phase lottery; (2) `controller_manager` runs
+on each new pose: about 10 ms on average; (3) predict the pose ahead by the actuation delay (40-80 ms, much larger
+than both). Both (1) and (2) change when `/vesc/ackermann_cmd` and `/vesc/high_level/ackermann_cmd` are published
+(their rate follows the pose, about 50 Hz on the car), which other modules read.
+
 ## 3. What to change, in order
 
-1. **Measure** (next step): in the simulator, stamp the scan that started a cycle and carry it to `/vesc/ackermann_cmd`
+1. **Measure** (done in the simulator, section 2a; on the car still to do): in the simulator, stamp the scan that started a cycle and carry it to `/vesc/ackermann_cmd`
    (header stamps), and record each node's in → out time. This checks the 20 ms (tracking) estimate.
 2. **Event-driven path**: controller and gate run when a new pose / command arrives, the state machine when a new
    tracking result arrives, not on their own timers. The controller predicts the pose ahead by the identified delay.
