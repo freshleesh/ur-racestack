@@ -28,34 +28,47 @@ estimator off, 60 runs each): 0 ms 60/60, 40 ms 57/60, 60 ms 50/60, 80 ms 33/60;
 went from 60/60 to 49/60 (`docs/next/RESULTS.md`, round 4 delay A/B, measured). **What dominates:** the sensor frame (~100 ms for the Livox slice) and the actuator
 (24-80 ms) are physics and drivers; of what the software adds, the timers below are the largest part, not ROS.
 
-## 2. The driving path today
+## 2. The driving path today: two paths
+
+The controller reads the pose itself (`controller_manager` subscribes to `/car_state/odom`), so the state machine is
+**not** between the pose and the steering. There are two paths (an earlier version of this page added them up; that
+was wrong):
 
 ```
-/scan, /vesc/odom ──(event)──> slam_node ──(event)──> /car_state/odom
-   ──> state_machine   (timer, 80 Hz: crates/unicorn-state-machine/src/params.rs `rate: 80`)
-   ──> controller_manager (timer, 50 Hz: ros/src/bin/controller_manager.rs `LOOP_RATE`)
-   ──> drive_gate / simple_mux (timer, 50 Hz: `rate_hz` default 50)
-   ──> /vesc/ackermann_cmd
+tracking  (pose -> steering):
+  /scan, /vesc/odom --(event)--> slam_node --(event, at the odometry rate)--> /car_state/odom
+     --> controller_manager (timer 50 Hz: ros/src/bin/controller_manager.rs LOOP_RATE)
+     --> drive_gate         (timer 50 Hz: rate_hz default 50) --> /vesc/ackermann_cmd
+
+decision  (obstacle seen -> new behavior):
+  /scan --> detect --> tracking (20 Hz) --> state_machine (timer 80 Hz: unicorn-state-machine params `rate: 80`)
+     --> /behavior_strategy --> controller_manager --> drive_gate
 ```
 
-A timer-driven node reads the latest input when its timer fires, not when the input arrives. Each one adds a wait of
-0 to one period:
+A timer-driven node reads the latest input when its timer fires, not when the input arrives: it adds a wait of 0 to
+one period, half a period on average.
 
-| Node | Period | Added wait, average / worst |
+| Path | Timers on it | Added wait, average / worst (estimated) |
 |---|---|---|
-| state_machine | 12.5 ms | 6.3 / 12.5 ms |
-| controller_manager | 20 ms | 10 / 20 ms |
-| drive_gate | 20 ms | 10 / 20 ms |
-| **Sum** | | **≈ 26 / 53 ms** (estimated) |
+| tracking | controller 20 ms, gate 20 ms | **20 / 40 ms** |
+| decision | state machine 12.5 ms, controller, gate (+ perception's own) | ≥ 26 / 53 ms |
 
-The ROS transport on the same path (about 5 hops) is about 0.2 ms. **The timers cost about 100 times more than ROS.**
-At 6 m/s, 26 ms is 16 cm of travel before the car reacts to what the lidar saw.
+The ROS transport on the tracking path (2-3 hops) is about 0.1 ms. **The timers cost about 100 times more than ROS.**
+At 6 m/s, 20 ms is 12 cm of travel.
+
+**Rates.** The state machine at 80 Hz recomputes 4 times per tracking update (20 Hz), and decisions change on a scale
+of 100s of ms: run it once per tracking update instead (less CPU and no wait). A faster controller helps little: it
+cannot use poses faster than the odometry delivers them, a hobby servo takes a pulse every 20 ms (typical; check the
+VESC servo output), and the servo itself rises in 60-80 ms (measured). 100 Hz would save about 5 ms on average; running
+the controller on each new pose removes the wait entirely, and **predicting the pose ahead by the identified actuation
+delay (40-80 ms, `next` already estimates it online)** addresses the largest part.
 
 ## 3. What to change, in order
 
 1. **Measure** (next step): in the simulator, stamp the scan that started a cycle and carry it to `/vesc/ackermann_cmd`
-   (header stamps), and record each node's in → out time. This checks the 26 ms estimate.
-2. **Event-driven path**: run state machine → controller → gate when a new pose arrives, not on their own timers.
+   (header stamps), and record each node's in → out time. This checks the 20 ms (tracking) estimate.
+2. **Event-driven path**: controller and gate run when a new pose / command arrives, the state machine when a new
+   tracking result arrives, not on their own timers. The controller predicts the pose ahead by the identified delay.
    Keep a timer only as a watchdog (the gate still stops the car when its input goes stale). Compare latency, lap time
    and stability against step 1.
 3. **One process for the hot path** (if step 2 is not enough): the cores are already ROS-free crates, so one ROS node
