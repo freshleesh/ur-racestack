@@ -1,9 +1,9 @@
 <?xml version="1.0"?>
-<!-- 2D lidar, option 2: SOSLAB GL-5 (sensor 10.110.1.2:2000, PC 10.110.1.3:3000, 270 deg) -> /scan, frame `laser`.
+<!-- 2D lidar, main (sponsor, 2026-12-04): SOSLAB GL-5 (sensor 10.110.1.2:2000, PC 10.110.1.3:3000, 270 deg) -> /scan, frame `laser`.
      Driver: unicorn-racing/SOSLAB_SDK (branch unicorn: soslab_gl5_driver by freshleesh).
      time_offset -0.0428 s = first-beam time vs receive time, measured by freshleesh on nuc4 (2026-11-06: scan-to-scan
      yaw rate vs the MicroStrain gyro, -33.4 ms at the scan centre, -9.4 ms more to the first beam). Same sensor and
-     driver; re-measure on this car. The car needs the address 10.110.1.3/24 on the GL-5's interface. -->
+     driver; TODO re-measure on unicorn3 at the first car session (mount and wiring differ). The car needs the address 10.110.1.3/24 on the GL-5's interface. -->
 <launch>
   <arg name="time_offset" default="-0.0428"/>
   <arg name="diag_dir" default="/tmp/gl5diag" description="per-frame CSV and gap warnings; empty = off"/>

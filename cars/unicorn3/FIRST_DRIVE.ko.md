@@ -10,7 +10,7 @@
 | 확인 | 방법 | 통과 |
 |---|---|---|
 | 배터리 | 헤더 BAT | 14.8 V 이상 (4S) |
-| 센서 | CONTROL BOARD: 2D 라이다, VESC, IMU, TF, 게임패드, 게이트 | 모두 running; /scan 40 Hz, /imu/data 약 200 Hz, /vesc/sensors/core 50 Hz |
+| 센서 | CONTROL BOARD: 2D 라이다(slot: GL-5), VESC, IMU, TF, 게임패드, 게이트 | 모두 running; /scan 40 Hz (ur-pit.yaml에 적힌 GL-5 값, unicorn3에서 아직 안 잼), /imu/data 약 200 Hz, /vesc/sensors/core 50 Hz |
 | 패드 없으면 멈춤 | 게이트 켜고 패드 끔 | 바퀴 정지, /drive_gate/state가 정지 |
 | 수동 | 사람 버튼(LB)을 누르고 스틱 | 바퀴 방향이 맞음; 스틱 왼쪽 = 조향 왼쪽 |
 | 데드맨 | 바퀴가 도는 중 LB를 놓음 | 0.5 s 안에 정지 |

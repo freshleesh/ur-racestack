@@ -10,7 +10,7 @@ Two people: one drives the gamepad (deadman), one watches ur-pit with E-STOP. Ga
 | Check | How | Pass |
 |---|---|---|
 | Battery | header BAT | above 14.8 V (4S) |
-| Sensors | CONTROL BOARD: 2D lidar, VESC, IMU, TF, gamepad, drive gate | all running; /scan 40 Hz, /imu/data ~200 Hz, /vesc/sensors/core 50 Hz |
+| Sensors | CONTROL BOARD: 2D lidar (slot: GL-5), VESC, IMU, TF, gamepad, drive gate | all running; /scan 40 Hz (GL-5 as declared in ur-pit.yaml; not yet measured on unicorn3), /imu/data ~200 Hz, /vesc/sensors/core 50 Hz |
 | Gate holds without the pad | gate on, gamepad off | wheels still, /drive_gate/state says stopped |
 | Manual | hold the human button (LB), stick | wheels turn the right way; steering left = stick left |
 | Deadman | release LB while the wheels turn | stop within 0.5 s |
