@@ -33,7 +33,7 @@ slots:
     variants:
       - id: hokuyo
         name: Hokuyo UST
-        description: urg_node, Ethernet 192.168.0.10, 40 Hz; stamps corrected in the driver (calibrate_time).
+        description: urg_node, Ethernet 192.168.0.10, 40 Hz; stamps corrected in the driver by a fixed -28.18 ms.
         nodes: [urg_node]
         launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/hokuyo.launch.xml]
         grace_s: 15

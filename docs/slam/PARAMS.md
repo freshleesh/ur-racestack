@@ -197,7 +197,10 @@ CI (RESULTS §8).
   measurement). Marked "still experimental" in the code; measured once, it does not follow clock drift.
 - `default_user_latency` (s): a fixed correction added to every stamp, for a measured value.
 
-Plan for a new car: correct in the driver (so SLAM, perception, recordings and ur-pit all get the right time), start
-with `calibrate_time: true`, check the remaining offset with a joint fit on one recorded run, fix it with
-`default_user_latency` if needed, and keep `scan_time_offset: 0`.
+**`calibrate_time: true` is broken on unicorn3** (2026-12-03): two starts gave `system_latency` −102048 s and +87327 s,
+so scans were stamped a day off. unicorn3 uses `calibrate_time: false` with `default_user_latency: -0.02818`: the scan
+reaches subscribers 28.1 ms after its stamp (p50; 27.8-28.4 ms, 3 × 2 s, `cars/unicorn3/sensors/hokuyo.launch.xml`).
+
+Plan for a new car: correct in the driver (so SLAM, perception, recordings and ur-pit all get the right time) with a
+fixed `default_user_latency` from a joint fit on one recorded run, and keep `scan_time_offset: 0`.
 

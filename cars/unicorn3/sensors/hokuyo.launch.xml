@@ -1,12 +1,13 @@
 <?xml version="1.0"?>
 <!-- 2D lidar, option 1: Hokuyo UST (Ethernet 192.168.0.10, 40 Hz, 270 deg) -> /scan, frame `laser`.
      Driver: unicorn-racing/urg_node (branch unicorn: best-effort /scan). Stamps are corrected HERE, not in SLAM:
-     calibrate_time measures the sensor-to-PC latency at start (racestack docs/slam/PARAMS.md, "Scan stamps").
+     a fixed -28.18 ms (the measured sensor-to-PC delay). calibrate_time is off: on unicorn3 it gave -102048 s and
+     +87327 s on two starts (racestack docs/slam/PARAMS.md, "Scan stamps").
      The car's wired interface needs an address on 192.168.0.0/24. -->
 <launch>
   <arg name="ip" default="192.168.0.10"/>
-  <arg name="calibrate_time" default="true"/>
-  <arg name="user_latency" default="0.0" description="fixed stamp correction (s) if calibrate_time is not enough"/>
+  <arg name="calibrate_time" default="false"/>
+  <arg name="user_latency" default="-0.02818" description="fixed stamp correction (s): measured 28.18 ms late"/>
   <node pkg="urg_node" exec="urg_node_driver" name="urg_node" output="screen">
     <param name="ip_address" value="$(var ip)"/>
     <param name="laser_frame_id" value="laser"/>
