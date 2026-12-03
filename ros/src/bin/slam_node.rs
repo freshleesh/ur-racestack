@@ -803,13 +803,26 @@ fn main() -> NodeResult {
             None => r2r::log_info!(&logger, "no <stem>.yaml beside {map_path}; /map not published"),
         }
     }
-    let pending_initial = y
-        .get("initial_pose")
-        .and_then(|v| v.as_sequence())
-        .and_then(|s| {
-            let v: Vec<f64> = s.iter().filter_map(|x| x.as_f64()).collect();
-            (v.len() == 3).then(|| Pose2::new(v[0], v[1], v[2]))
-        });
+    // `initial_pose` is an array parameter: read it from the node, not from `params_to_yaml`
+    // (that skips arrays, so before 2026-12-04 the parameter was always ignored).
+    let initial_param: Option<Vec<f64>> = node.params.lock().ok().and_then(|p| {
+        p.get("initial_pose").and_then(|x| match &x.value {
+            r2r::ParameterValue::DoubleArray(v) => Some(v.clone()),
+            r2r::ParameterValue::IntegerArray(v) => Some(v.iter().map(|&i| i as f64).collect()),
+            _ => None,
+        })
+    });
+    let pending_initial = match initial_param.as_deref() {
+        Some(&[x, y, yaw]) => {
+            r2r::log_info!(&logger, "initial pose from the parameter: {x:.2}, {y:.2}, {yaw:.2}");
+            Some(Pose2::new(x, y, yaw))
+        }
+        Some(v) => {
+            r2r::log_warn!(&logger, "initial_pose needs [x, y, yaw], got {} values; ignored", v.len());
+            None
+        }
+        None => None,
+    };
     let q = || QosProfile::default().keep_last(10);
     let odom_out = str_or(&y, "odom_out_topic", "");
     let state = Rc::new(RefCell::new(State {
