@@ -13,6 +13,7 @@ vars: {slam_mode: mapping, slam_map: none}
 events_topic: /ur_pit/events
 recordings_dir: /work/unicorn-rs/cars/unicorn3/runs
 maps_dir: /work/unicorn-rs/cars/unicorn3/maps
+presets_dir: /work/unicorn-rs/cars/unicorn3/presets   # parameter presets (ros2 param load format)
 watch_mode: manifest
 mode: real
 motion_topic: /vesc/ackermann_cmd
