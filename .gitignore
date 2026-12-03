@@ -42,3 +42,4 @@ CLAUDE.md
 crates/unicorn-slam-bench/scripts/paths.local.env
 cars/*/runs/
 cars/*/state/
+data/lap_analyzer_*.txt
