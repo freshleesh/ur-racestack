@@ -3,7 +3,8 @@
 #   repositories (forks carry our changes on their `unicorn` branch; each pinned to the commit below):
 #     2D lidar: Hokuyo (urg_node) or SOSLAB GL-5 (SOSLAB_SDK: SDK + soslab_gl5_driver), chosen per run
 #     VESC (vesc), Livox Mid-360 (Livox-SDK2 + livox_ros_driver2), ELRS radio joystick (ur-elrs-joy)
-#     from apt: MicroStrain IMU, joy (gamepad), and the unmodified dependencies (urg_c, laser_proc, serial_driver ...)
+#     from apt: MicroStrain IMU, joy (gamepad), robot_localization (state estimation EKFs), and the unmodified
+#     dependencies (urg_c, laser_proc, serial_driver ...)
 # Build: docker/build_car_image.sh   (no lab-stack checkout needed any more)
 ARG BASE=unicorn-rust:jazzy
 FROM ${BASE}
@@ -14,6 +15,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       git cmake build-essential python3-colcon-common-extensions python3-rosdep \
       ros-jazzy-microstrain-inertial-driver ros-jazzy-joy ros-jazzy-pointcloud-to-laserscan \
       ros-jazzy-rclcpp-components ros-jazzy-tf2-ros ros-jazzy-diagnostic-updater caddy libcap2-bin \
+      ros-jazzy-robot-localization \
     && setcap cap_net_bind_service=+ep /usr/bin/caddy \
     && rm -rf /var/lib/apt/lists/*
 # caddy: the HTTPS front end of ur-pit (its own CA per car; see cars/<car>/ur_pit.sh); may bind 443 as a non-root user.
