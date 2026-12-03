@@ -3,10 +3,14 @@
 The car profile of unicorn3 for the Control Board (`pitwall/docs/CONTROL_BOARD.md`). Everything runs in the car
 image `unicorn-car:jazzy` (`docker/build_car_image.sh`): no conda and no ROS on the host.
 
+Since 2026-12-03 the car runs **ur-pit v2** (`ur_pit.sh`, `ur-pit.yaml`) on :7600 at every power-on. The v1 board
+(`board.sh`, `unicorn3_car.yaml`) is kept for reference and is not started.
+
 | File | |
 |---|---|
-| `board.sh` | starts the board with the car image, the devices and loopback-only DDS |
-| `unicorn3_car.yaml` | manifest: VESC, IMU, Mid-360 (+ `/scan`), static TF, wheel-odometry pose, drive gate, Pitwall bridge, bench buttons |
+| `ur_pit.sh` | ur-pit v2: `password`, `up` (now and at every power-on), `down`; normally called as `ur ...` (`bin/ur`) |
+| `ur-pit.yaml` | v2 manifest: VESC, IMU, Mid-360, TF, joystick, SLAM, drive gate, ur-pit adapter and bridge, bench buttons |
+| `board.sh`, `unicorn3_car.yaml` | v1 board and manifest (retired) |
 | `sensors/` | one launch file per sensor; `MID360_config.json` (car 192.168.1.2, lidar 192.168.1.197, wired) |
 | `cyclonedds-local.xml` | DDS on loopback only: ROS traffic never reaches the WiFi |
 | `odom_relay.py` | bench only: `/vesc/odom` as the pose until the car has a map |
@@ -30,7 +34,26 @@ ur up                # board :7600, bridge :7401; laptops open http://unicorn3.l
 ur status | logs | down
 ```
 
-From a laptop: `ssh -t unicorn3@<car-ip> .local/bin/ur password-reset`. (`ur` runs `cars/<hostname>/ur_pit.sh`.)
+From a laptop: `ssh -t unicorn3@<car-ip> .local/bin/ur password-reset`.
+
+**Install or update ur-pit on the car** (build on a workstation; done this way on 2026-12-03):
+
+```bash
+# 1. on the workstation: the ur-pit ROS nodes with racestack's messages (so the board can measure racestack topics),
+#    and the web viewer
+cd ur-pit
+UR_PIT_ROS_IMAGE=unicorn-rust:jazzy UR_PIT_MOUNT=<folder with unicorn-rs>:/work:ro \
+  UR_PIT_SOURCE=/work/unicorn-rs/ros/.msgs/install/setup.bash UR_PIT_EXTRA_MSGS="ur_msgs;vesc_msgs;frenet_conversion_msgs" \
+  ros/build.sh                                   # -> ros/target-ur_msgs-vesc_msgs-frenet_conversion_msgs/release/
+(cd web && npm ci && npm run build)              # -> web/dist
+# 2. copy to the car (ur_pit.sh reads ~/ur-pit/bin and ~/ur-pit/web)
+R=ros/target-ur_msgs-vesc_msgs-frenet_conversion_msgs/release
+rsync -a $R/ur_pit_board $R/ur_pit_bridge unicorn3@<car-ip>:ur-pit/bin/
+rsync -a <unicorn-rs>/ros/target/release/ur_pit_adapter unicorn3@<car-ip>:ur-pit/bin/
+rsync -a --delete web/dist/ unicorn3@<car-ip>:ur-pit/web/
+# 3. on the car: restart to use them (the password stays)
+ur up
+``` (`ur` runs `cars/<hostname>/ur_pit.sh`.)
 Everything about logins (forgotten password, sessions, what is protected): ur-pit `docs/ACCESS.md`
 ([한국어](https://github.com/unicorn-racing/ur-pit/blob/main/docs/ACCESS.ko.md)).
 
