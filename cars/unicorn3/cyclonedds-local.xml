@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<!-- unicorn3: every ROS 2 node talks over loopback only. Nothing of DDS goes on the WiFi; the only
-     outside endpoints are the Pitwall bridge (TCP 7400) and the Control Board (HTTP 7600). -->
+<!-- unicorn3: every ROS 2 node talks over loopback only (docs/DDS.md). Nothing of DDS goes on the WiFi, so
+     the stack does not depend on the WiFi, and other cars on the same network never see it whatever their
+     ROS_DOMAIN_ID. The only outside endpoints are ur-pit's: the board (HTTP 7600) and the bridge (TCP/WebSocket 7401),
+     which read ROS here over loopback like every node and serve laptops with their own protocol, not DDS.
+     Unicast discovery on loopback (Linux lo has no multicast): ParticipantIndex auto, up to 200 participants. -->
 <CycloneDDS xmlns="https://cdds.io/config">
   <Domain id="any">
     <General>
