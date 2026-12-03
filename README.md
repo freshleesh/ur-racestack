@@ -18,6 +18,8 @@
   <img alt="lap (map f): 18.5 s" src="https://img.shields.io/badge/lap%20(map%20f)-18.5%20s-FF5C6C?style=flat-square">
 </p>
 
+<p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
+
 <p align="center"><sub><b>racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
@@ -51,7 +53,6 @@ A drive gate between the controller and the motor: no deadman, stale inputs or n
 
 <!-- ur-header:end -->
 
-**English** · [한국어](README.ko.md)
 
 UNICORN Racing's 1/10 autonomous racing stack, ported to Rust. It replaces the nodes of the lab stack
 [`HMCL-UNIST/unicorn-racing-stack`](https://github.com/HMCL-UNIST/unicorn-racing-stack) (ROS 2, Python/C++) with the same topics

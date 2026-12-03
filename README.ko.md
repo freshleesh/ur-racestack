@@ -18,6 +18,8 @@
   <img alt="lap (map f): 18.5 s" src="https://img.shields.io/badge/lap%20(map%20f)-18.5%20s-FF5C6C?style=flat-square">
 </p>
 
+<p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
+
 <p align="center"><sub><b>racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
@@ -51,7 +53,6 @@ A drive gate between the controller and the motor: no deadman, stale inputs or n
 
 <!-- ur-header:end -->
 
-[English](README.md) · **한국어**
 
 UNICORN Racing의 1/10 자율주행 레이싱 스택을 Rust로 옮긴 것이다. 연구실 스택
 [`HMCL-UNIST/unicorn-racing-stack`](https://github.com/HMCL-UNIST/unicorn-racing-stack)(ROS 2, Python/C++)의 노드를 같은 토픽,
