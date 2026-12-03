@@ -9,7 +9,8 @@
 #   ur status           running or not, password set or not, the address to open
 #   ur logs             follow the board's log (Ctrl-C to leave)
 #   ur install          put `ur` on this user's PATH (~/.local/bin/ur)
-#   ur build            (on the car) build racestack in the car image, offline (crates already fetched)
+#   ur fetch            (on the car, with internet, before travelling) download every crate the builds need
+#   ur build            (on the car) build racestack in the car image, offline (after ur fetch)
 #   ur deploy <user>@<car> [--build]
 #                       (on a laptop) send the committed code of this branch to the car without internet
 #                       (git bundle over ssh; submodules as files), then optionally build there
@@ -40,10 +41,15 @@ case "${1:-help}" in
     mkdir -p "$HOME/.local/bin"; ln -sf "$ROOT/bin/ur" "$HOME/.local/bin/ur"
     echo "installed: ~/.local/bin/ur -> $ROOT/bin/ur"
     case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) echo "open a new terminal (or log in again) so ~/.local/bin is on PATH";; esac ;;
+  fetch)
+    cd "$ROOT"
+    export UR_IMAGE=${UR_IMAGE:-unicorn-car:jazzy}
+    docker/run.sh bash -c 'cargo fetch --manifest-path /work/unicorn-rs/Cargo.toml && cargo fetch --manifest-path /work/unicorn-rs/ros/Cargo.toml'
+    echo "crates fetched into ros/.cargo-home: 'ur build' works offline now" ;;
   build)
     cd "$ROOT"
     export UR_IMAGE=${UR_IMAGE:-unicorn-car:jazzy} CARGO_NET_OFFLINE=${CARGO_NET_OFFLINE:-true}
-    docker/run.sh ros/install.sh
+    docker/run.sh ros/install.sh || { echo "build failed; offline and a crate missing? run 'ur fetch' once with internet"; exit 1; }
     docker/run.sh env CARGO_TARGET_DIR=/work/unicorn-rs/target/slam-ros JOBS="$(nproc)" bash ros/slam_install.sh
     echo "built. Restart the changed modules in ur-pit (or 'ur up' for the board itself)." ;;
   deploy)
@@ -66,6 +72,6 @@ case "${1:-help}" in
     done
     echo "sent $br ($(git log --oneline -1)) to $target:$remote"
     if [ "${3:-}" = --build ]; then ssh -t "$target" "cd $remote && bin/ur build"; else echo "build on the car: ssh -t $target '$remote/bin/ur build'"; fi ;;
-  help|-h|--help) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help|-h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) echo "ur: unknown command '$1' (ur help)" >&2; exit 1 ;;
 esac
