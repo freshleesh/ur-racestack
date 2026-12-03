@@ -11,7 +11,8 @@
 board: unicorn3 · real car · ur-pit v2
 # map: a folder in maps_dir (SLAM map + raceline + sectors, docs/MAPS.md); slam_mode: mapping | localization (on ${map}).
 # Choices made on the board are kept in state_file across restarts and reboots.
-vars: {slam_mode: mapping, map: run2_1201, ot_planner: lane_change}
+# max_auto_speed, joy_max_speed: hard caps in the drive gate (m/s); low for first drives (FIRST_DRIVE.md), raise per session.
+vars: {slam_mode: mapping, map: run2_1201, ot_planner: lane_change, max_auto_speed: "1.0", joy_max_speed: "1.5"}
 state_file: /work/unicorn-rs/cars/unicorn3/state/choices.json
 events_topic: /ur_pit/events
 recordings_dir: /work/unicorn-rs/cars/unicorn3/runs
@@ -178,7 +179,7 @@ modules:
     layer: control
     description: racestack drive_gate, real-car mode (fail-closed; autodrive only while the joystick button is held). Stop it before a bench button.
     nodes: [simple_mux]
-    launch: [ros2, launch, unicorn_nodes, board_gate.launch.xml, "sim:=false", "vehicle:=CAR"]
+    launch: [ros2, launch, unicorn_nodes, board_gate.launch.xml, "sim:=false", "vehicle:=CAR", "max_auto_speed:=${max_auto_speed}", "joy_max_speed:=${joy_max_speed}"]
     requires: [/vesc/high_level/ackermann_cmd, /joy]   # real-car gate: no pad, no driving (deadman)
     provides:
       - {topic: /vesc/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 40}

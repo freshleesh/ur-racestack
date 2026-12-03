@@ -7,6 +7,8 @@
   <arg name="mux" default="drive_gate" description="drive_gate | simple_mux_node"/>
   <arg name="use_estop" default="false"/>
   <arg name="sim" default="true" description="true: simulator gate (autodrive latches); false: real car (autodrive only while the joystick button is held)"/>
+  <arg name="max_auto_speed" default="10.0" description="hard cap on autodrive speed (m/s), whatever the controller asks"/>
+  <arg name="joy_max_speed" default="4.0" description="gamepad full stick (m/s)"/>
   <arg name="vehicle" default="SIM" description="SIM | CAR: stack_master/config/VEHICLE/vehicle_config.yaml"/>
   <let name="share"    value="$(find-pkg-share stack_master)"/>
   <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
@@ -17,7 +19,8 @@
     <param from="$(var config)/$(var vehicle)/vehicle_config.yaml"/>
     <param name="in_topic" value="/vesc/high_level/ackermann_cmd"/>
     <param name="out_topic" value="/vesc/ackermann_cmd"/>
-    <param name="joy_max_speed" value="4.0"/>
+    <param name="joy_max_speed" value="$(var joy_max_speed)"/>
+    <param name="max_auto_speed" value="$(var max_auto_speed)"/>
     <param name="use_estop" value="$(var use_estop)"/>
     <param name="sim" value="$(var sim)"/>
   </node>
