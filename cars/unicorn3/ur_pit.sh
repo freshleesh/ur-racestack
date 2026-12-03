@@ -20,7 +20,7 @@ if [ "$CMD" = password ]; then
   [ "$a" = "$b" ] || { echo "the two differ; nothing changed"; exit 1; }
   [ ${#a} -ge 8 ] || { echo "too short; nothing changed"; exit 1; }
   mkdir -p "$(dirname "$PWFILE")"; (umask 077; printf '%s\n' "$a" > "$PWFILE"); chmod 600 "$PWFILE"
-  echo "saved to $PWFILE; restart with '$0 up' (or boot) to use it"; exit 0
+  echo "saved to $PWFILE. A running board uses it from the next login, no restart; everyone logged in is logged out."; exit 0
 fi
 if [ "$CMD" = down ]; then
   docker exec "$C" bash -c 'pkill -INT -x ur_pit_board; sleep 1
@@ -43,7 +43,7 @@ docker run -d --name "$C" "${RESTART[@]}" --init --network host --ipc host --use
   -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-1}" -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -e CYCLONEDDS_URI=file:///work/unicorn-rs/cars/unicorn3/cyclonedds-local.xml -e ROS_LOG_DIR=/tmp/roslog \
   -e UR_PIT_WEB_DIR=/urpit-web -v "$STACK:/work" -v "$BIN:/urpit-bin:ro" -v "$WEB:/urpit-web:ro" \
-  -v "$(realpath "$PWFILE"):/urpit-secret/password:ro" -e UR_PIT_PASSWORD_FILE=/urpit-secret/password -w /work/unicorn-rs \
+  -v "$(dirname "$(realpath "$PWFILE")"):/urpit-secret:ro" -e UR_PIT_PASSWORD_FILE="/urpit-secret/$(basename "$PWFILE")" -w /work/unicorn-rs \
   unicorn-car:jazzy bash -c "source /opt/ros/jazzy/setup.bash; source /opt/unicorn_drivers/install/setup.bash
     source ros/.msgs/install/setup.bash
     export AMENT_PREFIX_PATH=/work/unicorn-rs/target/slam-ros/prefix:/work/unicorn-rs/ros/.install:\$AMENT_PREFIX_PATH
