@@ -6,7 +6,8 @@
 //   'M' u64 ts_ns, 3 x f32 (mx my mz [uT])
 //   'E' u64 ts_ns, 3 x f32 (temp [C], pressure [hPa], humidity [%])
 // Timestamps: the library's clock (video and sensors synchronised with enableSensorSync).
-// Usage: zedcap [res: HD720|HD1080|HD2K|VGA] [fps]
+// Usage: zedcap [res: HD720|HD1080|HD2K|VGA] [fps] [stall_ms]
+// Exits when no new frame arrives for stall_ms (default 1000); zed_pub.py then starts it again.
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +33,8 @@ static void put(char kind, uint64_t ts, const void *payload, size_t n) {
 int main(int argc, char **argv) {
   std::string res = argc > 1 ? argv[1] : "HD720";
   int fps = argc > 2 ? atoi(argv[2]) : 30;
+  int stall_ms = argc > 3 ? atoi(argv[3]) : 1000;
+  if (stall_ms < 200) stall_ms = 200;
   sl_oc::video::VideoParams p;
   p.res = res == "HD2K"     ? sl_oc::video::RESOLUTION::HD2K
           : res == "HD1080" ? sl_oc::video::RESOLUTION::HD1080
@@ -83,9 +86,11 @@ int main(int argc, char **argv) {
   while (g_run) {
     const sl_oc::video::Frame f = cap.getLastFrame(200);
     if (f.data == nullptr || f.timestamp == last) {
-      // no new frame for ~3 s (e.g. the camera re-enumerated on USB): exit, zed_pub.py starts us again
-      if (++idle > 15) {
-        fprintf(stderr, "[zedcap] no video for 3 s, exiting\n");
+      // no new frame for stall_ms (the stream stalls now and then on the car, 2026-12-01): exit, zed_pub.py starts
+      // us again. A fresh process is used instead of reopening in place: SensorCapture keeps a raw pointer to the
+      // VideoCapture it is synchronised with.
+      if (++idle * 200 >= stall_ms) {
+        fprintf(stderr, "[zedcap] no video for %d ms, exiting\n", stall_ms);
         g_run = false;
       }
       continue;

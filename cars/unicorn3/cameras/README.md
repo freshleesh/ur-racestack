@@ -50,7 +50,11 @@ every car topic. Options: `OAK_ARGS="--mono 800 --ir 0"`, `ZED_ARGS="--res HD108
 
 - Recording everything is about **36 MB/s** (~130 GB per hour); ~31 MB/s of it is the uncompressed OAK rectified
   pair and depth. Check the car's free disk before recording.
-- ZED stays under 30 Hz: colour conversion and JPEG encoding of both images run in Python on the host.
+- ZED: the publisher runs at ~30 Hz, but on 2026-12-01 the video stream stalled for over 3 s a few times while
+  driving (no USB disconnect in the kernel log; cause unknown), and each restart of `zedcap` lost 7-8 s of frames
+  (3 s stall detection + 2 s wait + ~2.3 s reopen). That, not the Python JPEG encoding (~5 ms per pair), is why the
+  recordings average 25-27 Hz. Detection and wait are now 1 s and 0.2 s (`--stall-ms`, `--restart-wait`;
+  **unmeasured**).
 - zed-open-capture is pinned (`ZED_OPEN_CAPTURE_REF` in the `Dockerfile`) to the commit of the image used on the car
   on 2026-12-01 (read from `/opt/zedcap/zed-open-capture.commit` in that image).
 - `oak_pub.py` writes the OAK factory calibration to `oak_calibration.json` in this folder at start (ignored by git).

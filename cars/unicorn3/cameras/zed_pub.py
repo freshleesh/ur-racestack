@@ -7,7 +7,10 @@ Reads zedcap's records (zedcap.cpp, zed-open-capture) and publishes
   /zed2/temperature (Temperature)
 Stamps: the library clock is mapped to ROS (wall) time with one offset taken at start (detected: steady or wall clock).
 
-    python3 zed_pub.py [--res HD720] [--fps 30] [--jpeg 90] [--conf SN26876361.conf]
+    python3 zed_pub.py [--res HD720] [--fps 30] [--jpeg 90] [--conf SN26876361.conf] [--stall-ms 1000]
+                       [--restart-wait 0.2] [--cv-threads 1]
+
+When the video stalls, zedcap exits after --stall-ms and is started again after --restart-wait (was 3 s + 2 s).
 """
 import argparse
 import configparser
@@ -58,7 +61,11 @@ def main():
     ap.add_argument("--jpeg", type=int, default=90)
     ap.add_argument("--conf", default="/cams/SN26876361.conf")
     ap.add_argument("--zedcap", default="/opt/zedcap/zedcap")
+    ap.add_argument("--stall-ms", type=int, default=1000, help="zedcap exits after this long without a new frame")
+    ap.add_argument("--restart-wait", type=float, default=0.2, help="seconds before zedcap is started again")
+    ap.add_argument("--cv-threads", type=int, default=1, help="OpenCV threads (many threads are slower here)")
     a, _ = ap.parse_known_args()
+    cv2.setNumThreads(a.cv_threads)
     rclpy.init()
     n = rclpy.create_node("zed2_pub")
     log = n.get_logger()
@@ -90,19 +97,19 @@ def main():
 
     infos = {}
     while rclpy.ok():   # zedcap exits when the video stops (USB re-enumeration); start it again
-        proc = subprocess.Popen([a.zedcap, a.res, str(a.fps)], stdout=subprocess.PIPE, bufsize=0)
+        proc = subprocess.Popen([a.zedcap, a.res, str(a.fps), str(a.stall_ms)], stdout=subprocess.PIPE, bufsize=0)
         f = proc.stdout
         off["v"] = None
         try:
             run(f, a, conf, key, infos, stats, stamp, pl, pr, pil, pir, pimu, pmag, ppr, ptmp, log)
         except (EOFError, RuntimeError) as e:
-            log.warn(f"zedcap stream ended ({e!r}); restarting in 2 s")
+            log.warn(f"zedcap stream ended ({e!r}); restarting in {a.restart_wait} s")
         except KeyboardInterrupt:
             break
         finally:
             proc.terminate()
             log.info(f"zedcap exited ({proc.wait()})")
-        time.sleep(2)
+        time.sleep(a.restart_wait)
 
 
 def run(f, a, conf, key, infos, stats, stamp, pl, pr, pil, pir, pimu, pmag, ppr, ptmp, log):
