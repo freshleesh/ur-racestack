@@ -37,6 +37,26 @@ BIN=$(realpath "${UR_PIT_BIN:-$HOME/ur-pit/bin}"); WEB=$(realpath "${UR_PIT_WEB:
 STACK=$(cd .. && pwd)                 # contains unicorn-rs/ and unicorn-racing-stack/
 GROUPS_ADD=()
 for g in input dialout; do gid=$(getent group "$g" | cut -d: -f3); [ -n "$gid" ] && GROUPS_ADD+=(--group-add "$gid"); done
+# HTTPS (Caddy in the container): https://<car>/ with a CA of this car, kept in $CADDY_DIR so laptops trust it once.
+# The board (7600) and the bridge (7401) stay on plain HTTP/WebSocket behind it; Caddy adds X-UR-HTTPS for the board.
+CADDY_DIR=${UR_PIT_CADDY_DIR:-$HOME/.local/share/ur-pit/caddy}; mkdir -p "$CADDY_DIR/data"
+NAMES="$(hostname).local $(hostname) $(hostname -I | tr ' ' '\n' | grep -v -E '^(172\.(1[7-9]|2[0-9]|3[01])\.|$)' | tr '\n' ' ')127.0.0.1"
+cat > "$CADDY_DIR/Caddyfile" <<CADDY
+{
+	admin off
+	storage file_system /urpit-caddy/data
+	skip_install_trust
+	local_certs
+	auto_https disable_redirects
+}
+$(echo $NAMES | sed 's/ /, /g') {
+	tls internal
+	reverse_proxy /telemetry* 127.0.0.1:7401
+	reverse_proxy 127.0.0.1:${UR_PIT_PORT:-7600} {
+		header_up X-UR-HTTPS 1
+	}
+}
+CADDY
 RESTART=(--restart unless-stopped)    # the rule: ur-pit is on whenever the car is, until 'down'
 PORT=${UR_PIT_PORT:-7600}
 other=$(docker ps --format '{{.Names}}' | grep -v "^$C\$" | while read -r n; do
@@ -48,11 +68,13 @@ docker run -d --name "$C" "${RESTART[@]}" --init --network host --ipc host --use
   -v /dev:/dev --device-cgroup-rule='c 166:* rmw' --device-cgroup-rule='c 13:* rmw' -v /run/udev:/run/udev:ro "${GROUPS_ADD[@]}" \
   -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-1}" -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -e CYCLONEDDS_URI=file:///work/unicorn-rs/cars/unicorn3/cyclonedds-local.xml -e ROS_LOG_DIR=/tmp/roslog \
-  -e UR_PIT_WEB_DIR=/urpit-web -v "$STACK:/work" -v "$BIN:/urpit-bin:ro" -v "$WEB:/urpit-web:ro" \
+  -e UR_PIT_WEB_DIR=/urpit-web -v "$STACK:/work" -v "$BIN:/urpit-bin:ro" -v "$WEB:/urpit-web:ro" -v "$CADDY_DIR:/urpit-caddy" \
+  -e UR_PIT_HTTPS_PORT=443 -e UR_PIT_CA_CERT=/urpit-caddy/data/pki/authorities/local/root.crt \
   -v "$(dirname "$(realpath "$PWFILE")"):/urpit-secret:ro" -e UR_PIT_PASSWORD_FILE="/urpit-secret/$(basename "$PWFILE")" -w /work/unicorn-rs \
   unicorn-car:jazzy bash -c "source /opt/ros/jazzy/setup.bash; source /opt/unicorn_drivers/install/setup.bash
     source ros/.msgs/install/setup.bash
     export AMENT_PREFIX_PATH=/work/unicorn-rs/target/slam-ros/prefix:/work/unicorn-rs/ros/.install:\$AMENT_PREFIX_PATH
+    (while true; do XDG_CONFIG_HOME=/tmp XDG_DATA_HOME=/urpit-caddy/data caddy run --config /urpit-caddy/Caddyfile --adapter caddyfile >> /tmp/caddy.log 2>&1; sleep 3; done) &
     exec /urpit-bin/ur_pit_board --ros-args -p config:=$CFG -p bind:=0.0.0.0:$PORT -p token:=$TOKEN -p autostart:=true \
       -p state_dir:=/tmp/ur-control-board -p car_name:=$(hostname) -p vars:=ur_pit_bin=/urpit-bin,config=$CFG,token=$TOKEN" >/dev/null
-echo "ur-pit on $(hostname): http://$(hostname).local:$PORT/  (log in with the car's password; bridge :7401)"
+echo "ur-pit on $(hostname): https://$(hostname).local/  (first time on a laptop: install http://$(hostname).local:$PORT/ca.crt; plain http://$(hostname).local:$PORT/ still works)"

@@ -13,8 +13,10 @@ ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git cmake build-essential python3-colcon-common-extensions python3-rosdep \
       ros-jazzy-microstrain-inertial-driver ros-jazzy-joy ros-jazzy-pointcloud-to-laserscan \
-      ros-jazzy-rclcpp-components ros-jazzy-tf2-ros ros-jazzy-diagnostic-updater \
+      ros-jazzy-rclcpp-components ros-jazzy-tf2-ros ros-jazzy-diagnostic-updater caddy libcap2-bin \
+    && setcap cap_net_bind_service=+ep /usr/bin/caddy \
     && rm -rf /var/lib/apt/lists/*
+# caddy: the HTTPS front end of ur-pit (its own CA per car; see cars/<car>/ur_pit.sh); may bind 443 as a non-root user.
 ARG UR_GIT=https://github.com/unicorn-racing
 ARG URG_NODE_REF=cd7dbb830f31
 ARG VESC_REF=7bc39577b198
