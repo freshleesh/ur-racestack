@@ -5,7 +5,7 @@
 set -eo pipefail
 cd /work/unicorn-rs/ros
 source .msgs/install/setup.bash
-export IDL_PACKAGE_FILTER="std_msgs;geometry_msgs;nav_msgs;sensor_msgs;ackermann_msgs;ur_msgs;builtin_interfaces;visualization_msgs;tf2_msgs;rcl_interfaces;action_msgs;unique_identifier_msgs;lifecycle_msgs;service_msgs;type_description_interfaces;std_srvs;frenet_conversion_msgs;cartographer_ros_msgs;vesc_msgs"
+export IDL_PACKAGE_FILTER="std_msgs;geometry_msgs;nav_msgs;sensor_msgs;ackermann_msgs;ur_msgs;builtin_interfaces;visualization_msgs;tf2_msgs;rcl_interfaces;action_msgs;unique_identifier_msgs;lifecycle_msgs;service_msgs;type_description_interfaces;std_srvs;frenet_conversion_msgs;cartographer_ros_msgs;vesc_msgs;diagnostic_msgs"
 cargo build --release -j "${JOBS:-4}" --bin slam_node 2>&1 | grep -E "^(error|warning)|Finished" -A4
 P=$CARGO_TARGET_DIR/prefix
 rm -rf "$P"; mkdir -p "$P/lib/unicorn_slam_nodes" "$P/share/unicorn_slam_nodes/launch" "$P/share/ament_index/resource_index/packages"
