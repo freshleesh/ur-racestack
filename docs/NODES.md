@@ -53,3 +53,52 @@ not exercised. Final message: what is done, what was not, and any marker topic u
 - An RViz config or tool that names `f110_msgs/...` types needs updating to `ur_msgs/...`.
 - Name collision: Universal Robots ships a ROS package `ur_msgs` (`ros-jazzy-ur-msgs`). If that package is installed in the same environment, the two will clash. Rename again (for example to `unicorn_msgs`) if UR arms ever share the workspace.
 - `ros/run_scenario.py` imports `ur_msgs` and falls back to `f110_msgs`, so the same recorder works on both stacks.
+
+## Cameras (proposal, 2026-12-04)
+
+Contract for camera topics on the car (unicorn3: ZED 2 and OAK-D Pro, `cars/unicorn3/cameras/`). Proposed by the
+camera owner, not agreed yet; the current scripts still use the old frame names (last column).
+
+**Topics.** One namespace per camera, `<cam>` = `zed2`, `oak`. Standard `sensor_msgs` only.
+
+| Topic | Type | Rate | Now |
+|---|---|---|---|
+| `/<cam>/<stream>/image_raw` | `Image` (bgr8 / mono8), unrectified | camera rate | |
+| `/<cam>/<stream>/image_raw/compressed` | `CompressedImage` (`jpeg`) | camera rate | ZED left/right, OAK rgb |
+| `/<cam>/<stream>/image_rect` | `Image`, rectified | camera rate | OAK left/right |
+| `/<cam>/<stream>/camera_info` | `CameraInfo`, one per image, **same stamp** as its image | with the image | yes |
+| `/<cam>/depth/image_raw` | `Image` `16UC1` [mm], 0 = no depth, `frame_id` of the image it is aligned to | camera rate | OAK |
+| `/<cam>/depth/image_raw/compressedDepth` | `CompressedImage` (16-bit PNG, `image_transport` compressedDepth) | | |
+| `/<cam>/imu` | `Imu` (raw; orientation unknown, `orientation_covariance[0] = -1`) | sensor rate | yes |
+
+`<stream>` = `left`, `right`, `rgb`. Images 30 Hz; IMU at the sensor's own rate (ZED ~400, OAK 200).
+QoS: reliable, depth 10 (images), depth 200+ (IMU); a subscriber that only views may use best effort.
+
+**Frames** (REP 103/105). Per camera one body frame and one optical frame per stream:
+
+| Frame | Meaning | Now |
+|---|---|---|
+| `<cam>_link` | camera body, x forward, y left, z up; static TF `base_link -> <cam>_link` from the measured mount | none |
+| `<cam>_<stream>_optical_frame` | image frame, z forward, x right, y down; static TF from `<cam>_link` (factory extrinsics) | `<cam>_<stream>_optical` |
+| `<cam>_imu_link` | camera IMU axes; static TF from `<cam>_link` | `<cam>_imu` |
+
+A single-stream camera may use `<cam>_optical_frame`. The camera TFs are static and published once
+(`/tf_static`) by the camera launch, so a bag that records `/tf_static` carries them.
+
+**Stamps.** `header.stamp` = **exposure time** of the frame (middle of exposure when the driver gives it, else the
+driver's capture time), on the car's system clock (the same clock as the lidar and IMU stamps). Both images of a
+stereo pair carry the same stamp; `camera_info` copies the image stamp exactly. Never stamp at publish time. Each
+driver states how its clock is mapped (now: ZED library clock -> wall with one offset at start, OAK depthai
+host-synchronised steady clock -> wall) and the measured latency goes to `docs/LATENCY.md`.
+
+**Default recording preset (target ≤ 10 MB/s for all cameras).** Measured 2026-12-01 with everything on: 36 MB/s
+for the whole bag, ~31 MB/s of it the uncompressed OAK rectified pair (2 × 7.7 MB/s) and depth (15.4 MB/s).
+
+| Preset | On | Estimate |
+|---|---|---|
+| `default` | ZED left+right JPEG 1280x720 30 Hz (quality 80), OAK rgb MJPEG 1920x1080 30 Hz (quality 80), both IMUs, all `camera_info`, `/tf_static` | ≤ 10 MB/s (to measure) |
+| `depth` | `default` + OAK depth as `compressedDepth` 15 Hz | + ~2-3 MB/s (to measure) |
+| `full` | everything uncompressed (OAK rectified pair and depth 30 Hz) | ~36 MB/s, short runs only |
+
+Sizes of the JPEG streams were not measured separately; the first change measures each topic and fixes the numbers
+here. Large images read by more than one node on the car: consider iceoryx (`docs/DDS.md`).
