@@ -8,7 +8,7 @@
   <arg name="vehicle" default="SIM" description="SIM | CAR: stack_master/config/VEHICLE (vehicle and velocity tables)"/>
   <arg name="ot_planner" default="lane_change" description="lane_change | sqp"/>
   <let name="share"    value="$(find-pkg-share stack_master)"/>
-  <let name="maps_dir" value="$(var share)/maps"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
   <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
   <let name="config"   value="$(var share)/config"/>
   <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>

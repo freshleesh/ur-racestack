@@ -6,7 +6,7 @@
   <arg name="fixes" default="none"/>
   <arg name="sim" default="true" description="true: simulator; false: real car"/>
   <let name="share"    value="$(find-pkg-share stack_master)"/>
-  <let name="maps_dir" value="$(var share)/maps"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
   <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
   <let name="config"   value="$(var share)/config"/>
   <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>

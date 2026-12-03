@@ -7,7 +7,7 @@
   <arg name="slam_map" default="" description="map for slam_node (.pbstream or .yaml); empty = the sim map yaml"/>
   <arg name="slam_odom_topic" default="/vesc/odom"/>
   <let name="share"    value="$(find-pkg-share stack_master)"/>
-  <let name="maps_dir" value="$(var share)/maps"/>
+  <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
   <let name="map_yaml" value="$(var maps_dir)/$(var map)/$(var map).yaml"/>
   <let name="config"   value="$(var share)/config"/>
   <set_parameters_from_file filename="$(find-pkg-share unicorn_nodes)/config/fixes_$(var fixes).yaml"/>
