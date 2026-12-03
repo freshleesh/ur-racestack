@@ -8,6 +8,14 @@
     <push_ros_namespace namespace="vesc"/>
     <node pkg="vesc_driver" exec="vesc_driver_node" name="vesc_driver_node" output="screen"><param from="$(var cfg)"/><param name="port" value="$(var port)"/></node>
     <include file="$(find-pkg-share vesc_ackermann)/launch/ackermann_to_vesc_node.launch.xml"><arg name="vesc_config" value="$(var cfg)"/></include>
-    <include file="$(find-pkg-share vesc_ackermann)/launch/vesc_to_odom_node.launch.xml"><arg name="vesc_config" value="$(var cfg)"/></include>
+    <!-- Wheel odometry without the steering command: the driver only echoes servo commands, so with
+         use_servo_cmd_to_calc_angular_velocity true /vesc/odom waits for the first one and is silent while
+         the drive gate is off. Off here: always 50 Hz (with VESC core), wheel speed only; yaw and
+         twist.angular.z stay 0, so rotation comes from the IMU (slam_node uses odom_speed_only).
+         The steering-derived yaw rate was a command, not a measurement, and 1.6-2.7x the true one. -->
+    <node pkg="vesc_ackermann" exec="vesc_to_odom_node" name="vesc_to_odom_node" output="screen">
+      <param from="$(var cfg)"/>
+      <param name="use_servo_cmd_to_calc_angular_velocity" value="false"/>
+    </node>
   </group>
 </launch>

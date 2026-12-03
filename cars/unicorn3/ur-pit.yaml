@@ -78,8 +78,8 @@ modules:
     launch: [ros2, launch, /work/unicorn-rs/cars/unicorn3/sensors/vesc.launch.xml]
     grace_s: 10
     provides:
-      - {topic: /vesc/odom, type: nav_msgs/msg/Odometry, hz: 20}
-      - {topic: /vesc/sensors/core, type: vesc_msgs/msg/VescStateStamped, hz: 20}
+      - {topic: /vesc/odom, type: nav_msgs/msg/Odometry, hz: 50}
+      - {topic: /vesc/sensors/core, type: vesc_msgs/msg/VescStateStamped, hz: 50}
   - id: imu
     name: IMU (MicroStrain)
     layer: low_level
