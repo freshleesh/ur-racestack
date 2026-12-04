@@ -147,7 +147,7 @@ fn main() -> NodeResult {
         let t0 = Instant::now();
         let mut st = s.borrow_mut();
         let st = &mut *st;
-        let (Some(track), Some((cx, cy, _, v))) = (st.track.as_ref(), st.car) else { return };
+        let (Some(track), Some((cx, cy, yaw, v))) = (st.track.as_ref(), st.car) else { return };
         // the laser in the map at mid-scan (the latest TF if that time is not buffered yet)
         let t_scan = convert::stamp_secs(&m.header.stamp) + 0.5 * f64::from(m.scan_time.max(0.0));
         let Some(lp) = st.tf.lookup("map", &m.header.frame_id, Some(t_scan)).or_else(|| st.tf.lookup("map", &m.header.frame_id, None)) else {
@@ -173,7 +173,7 @@ fn main() -> NodeResult {
             // another wall, and the seeded projection then puts far walls onto the raceline (phantom obstacles)
             pts.push(track.frenet(x, y));
         }
-        let plan = st.planner.plan(track, car_s, car_d, v, &pts);
+        let plan = st.planner.plan_from(track, car_s, car_d, Some(yaw), v, &pts);
         let (t_now, _) = now(&mut c.borrow_mut());
         let strategy = CoreStrategy {
             local_wpnts: plan.wpnts.clone(),

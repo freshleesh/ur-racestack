@@ -237,6 +237,12 @@ impl Track {
         self.conv.get_frenet_seeded(x, y, self.wrap(seed_s))
     }
 
+    /// Heading of the raceline at `s` [rad, x = 0, counter-clockwise].
+    pub fn heading(&self, s: f64) -> f64 {
+        let (a, b) = (self.cartesian(s - 0.05, 0.0), self.cartesian(s + 0.05, 0.0));
+        (b.1 - a.1).atan2(b.0 - a.0)
+    }
+
     pub fn cartesian(&self, s: f64, d: f64) -> (f64, f64) {
         self.conv.get_cartesian(self.wrap(s), d)
     }
@@ -308,6 +314,11 @@ impl Planner {
 
     /// Plans from the car at `(car_s, car_d)` with speed `v`; `points` are lidar points as `(s, d)`.
     pub fn plan(&mut self, track: &Track, car_s: f64, car_d: f64, v: f64, points: &[(f64, f64)]) -> Plan {
+        self.plan_from(track, car_s, car_d, None, v, points)
+    }
+
+    /// As `plan`, with the car's heading [rad, map frame]: the path then starts in the car's direction.
+    pub fn plan_from(&mut self, track: &Track, car_s: f64, car_d: f64, heading: Option<f64>, v: f64, points: &[(f64, f64)]) -> Plan {
         let steps = if self.params.margin_steps.is_empty() { vec![1.0] } else { self.params.margin_steps.clone() };
         let mut expanded = 0;
         let mut last = None;
@@ -315,7 +326,7 @@ impl Planner {
             let mut p = self.params.clone();
             p.obstacle_margin *= k;
             p.wall_margin *= k;
-            let (mut plan, prev) = self.plan_once(&p, track, car_s, car_d, v, points);
+            let (mut plan, prev) = self.plan_once(&p, track, car_s, car_d, heading, v, points);
             expanded += plan.expanded;
             plan.expanded = expanded;
             plan.margin_scale = k;
@@ -331,7 +342,8 @@ impl Planner {
     }
 
     /// One search with the margins of `p`; returns the plan and its `(s, d)` for `w_prev`.
-    fn plan_once(&self, p: &Params, track: &Track, car_s: f64, car_d: f64, v: f64, points: &[(f64, f64)]) -> (Plan, Vec<(f64, f64)>) {
+    #[allow(clippy::too_many_arguments)]
+    fn plan_once(&self, p: &Params, track: &Track, car_s: f64, car_d: f64, heading: Option<f64>, v: f64, points: &[(f64, f64)]) -> (Plan, Vec<(f64, f64)>) {
         let mut p = p.clone();
         let va = v.abs();
         p.tail_in = p.tail_in.max(va * p.tail_time_in);
@@ -528,13 +540,28 @@ impl Planner {
                 }
                 jj += 1;
             }
-            if let Some((_, ca, cb)) = pick {
-                (a, b) = (ca, cb);
+            // near the car the whole free run: the path must be able to start where the car is
+            if (k as f64) * p.ds >= (0.4 * v.abs()).max(1.0) {
+                if let Some((_, ca, cb)) = pick {
+                    (a, b) = (ca, cb);
+                }
             }
             lo[k] = d_of(a);
             hi[k] = d_of(b);
         }
-        (lo[0], hi[0]) = (raw[0], raw[0]);
+        // the path starts at the car, in its direction: the A* may start anywhere in the car's column (w_start), but a
+        // path that starts on the raceline while the car is still beside it (just past an obstacle) gave ff a 0.4 m
+        // step and full lock for 1.5 s (bag_1796389426, 2026-12-04)
+        (lo[0], hi[0]) = (car_d, car_d);
+        if let (Some(h), true) = (heading, n > 2) {
+            let rel = (h - track.heading(car_s) + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
+            if rel.abs() < 0.6 {
+                let d1 = car_d + p.ds * rel.tan() * (1.0 - track.kappa(car_s) * car_d);
+                if d1 >= lo[1] - p.dd && d1 <= hi[1] + p.dd {
+                    (lo[1], hi[1]) = (d1, d1);
+                }
+            }
+        }
         let tail = 3.min(n.saturating_sub(1));
         if blocked_at.is_none() && (n - tail..n).all(|k| lo[k] <= 0.0 && hi[k] >= 0.0) {
             for k in n - tail..n {
@@ -850,6 +877,7 @@ mod tests {
     #[test]
     fn a_free_path_is_the_raceline_wherever_the_car_is() {
         // the plan must not change with where the car is between grid rows or raceline points: rows at d = 0 and
+        // (the path starts at the car, a centimetre off, and is back on the line within a few metres)
         // the raceline's own curvature (bag_1796385318: ff's e and feed-forward jumped at every plan)
         let t = circle();
         let mut pl = Planner::new(Params::default());
@@ -857,8 +885,8 @@ mod tests {
             let car_s = 2.0 + 0.0137 * k as f64;
             let plan = pl.plan(&t, car_s, 0.013 * (k % 3) as f64 - 0.013, 3.0, &[]);
             let tail = &plan.wpnts[plan.wpnts.len() / 2..];
-            assert!(tail.iter().all(|w| w.d_m.abs() < 1e-9), "plan {k}: d {:?}", tail.iter().map(|w| w.d_m).collect::<Vec<_>>());
-            assert!(tail.iter().all(|w| (w.kappa_radpm - 1.0 / 6.0).abs() < 1e-6), "plan {k}");
+            assert!(tail.iter().all(|w| w.d_m.abs() < 1e-3), "plan {k}: d {:?}", tail.iter().map(|w| w.d_m).collect::<Vec<_>>());
+            assert!(tail.iter().all(|w| (w.kappa_radpm - 1.0 / 6.0).abs() < 0.01), "plan {k}");
         }
     }
 
@@ -1019,6 +1047,23 @@ mod tests {
             let body = gap - pl.params.half_width;
             assert!(body > 0.10 && body < 0.18, "obstacle at d {od}: body gap {body:.3}");
         }
+    }
+
+    #[test]
+    fn a_car_beside_the_line_gets_a_path_from_where_it_is() {
+        // bag_1796389426: just past an obstacle, 0.4 m beside the line, the path started on the raceline: a 0.4 m step
+        // for ff, full lock for 1.5 s. It must start at the car, in its direction, and come back gently.
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let heading = t.heading(2.0); // parallel to the line
+        let plan = pl.plan_from(&t, 2.0, -0.4, Some(heading), 4.0, &[]);
+        let w = &plan.wpnts;
+        assert!((w[0].d_m + 0.4).abs() < 1e-6 && (w[1].d_m + 0.4).abs() < 0.01, "start {} {}", w[0].d_m, w[1].d_m);
+        let at = |u: f64| w.iter().find(|p| p.s_m - 2.0 >= u - 1e-6).unwrap().d_m;
+        assert!(at(1.0) < -0.3, "back too fast: d {:.3} 1 m on", at(1.0));
+        assert!(w.last().unwrap().d_m.abs() < 1e-3);
+        let extra = w.iter().map(|p| (p.kappa_radpm - 1.0 / 6.0).abs()).fold(0.0, f64::max);
+        assert!(extra * 16.0 < 3.0, "lateral acceleration {:.2}", extra * 16.0);
     }
 
     #[test]
