@@ -44,8 +44,8 @@ at least speed x `tail_time_in` / `tail_time_out`), so the path leaves and rejoi
 of the car's half width + `obstacle_margin` (0.02 m) is blocked; outside it a Gaussian cost (`w_soft` 4, `soft_sigma`
 0.08 m) keeps the car's body ~13 cm from an obstacle when there is room and lets it squeeze through a gap a little wider
 than the car. Points inside the car's own footprint are ignored. Wall points (within `wall_ignore` of the raceline's
-track width) are inflated as circles with a weaker soft cost (`w_near_wall`); the raceline's track width bounds the
-band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
+track width) are inflated as circles with a weaker soft cost (`w_near_wall`); the raceline's track width + `bound_extra`
+(0.25 m) bounds the band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
 the path brakes to a stop before the block. Where the path is slower than the raceline (an avoidance bend's `a_lat_max`,
 a block) it brakes towards it at `a_brake`.
 
