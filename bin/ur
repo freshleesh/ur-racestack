@@ -64,9 +64,12 @@ case "${1:-help}" in
     scp -q "$tmp/racestack.bundle" "$target:/tmp/ur-deploy/"
     rm -r "$tmp"
     # Fast-forward only: a car with its own commits stops here instead of losing them.
-    ssh "$target" "set -e; cd $remote; git fetch -q /tmp/ur-deploy/racestack.bundle '$br:refs/remotes/laptop/$br'
-      git checkout -q '$br' 2>/dev/null || git checkout -q -b '$br' 'refs/remotes/laptop/$br'
-      git merge -q --ff-only 'refs/remotes/laptop/$br' && echo \"car: \$(git log --oneline -1)\""
+    # No submodule recursion: on the car the submodules are plain folders (filled by the rsync below), and
+    # with them registered in .git/config, fetch fails with "Could not access submodule" and set -e stops.
+    ssh "$target" "set -e; cd $remote; g='git -c fetch.recurseSubmodules=false -c submodule.recurse=false'
+      \$g fetch -q /tmp/ur-deploy/racestack.bundle '$br:refs/remotes/laptop/$br'
+      \$g checkout -q '$br' 2>/dev/null || \$g checkout -q -b '$br' 'refs/remotes/laptop/$br'
+      \$g merge -q --ff-only 'refs/remotes/laptop/$br' && echo \"car: \$(git log --oneline -1)\""
     for sm in pitwall crates/unicorn-slam; do
       rsync -a --exclude=.git --exclude=/target "$sm/" "$target:$remote/$sm/"
     done
