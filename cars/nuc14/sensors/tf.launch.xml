@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<!-- nuc14 static TFs, from unicorn-racing-2027 src/unicorn_bringup/config/sensors_tf.yaml (calibration 2026-11-06,
+     recalibrated 2026-11-21). base_link = floor below the rear axle centre. The GL-5 frame is `laser` here
+     (racestack's name; gl5_laser in our stack). No Mid-360 on this car.
+     imu_link: mounted sideways and backwards (roll +87 deg, yaw 178 deg since 2026-12-04), same position as the GL-5.
+     vesc_imu: rotation measured, position not. -->
+<launch>
+  <!-- 2026-12-04: GL-5 at x 0.27 m from base_link (was 0.13). The MicroStrain was remounted: same position as the GL-5,
+       rotation from the bag sensor_check__dec_4 (still 0-2 s and 24-28 s: gravity -> roll/pitch; driving 2-24 s: IMU
+       horizontal acceleration vs wheel dv/dt and v*yaw_rate -> yaw, correlation 0.76 / 0.88; yaw axis checked against
+       scan-to-scan rotation, same sign on every turn). Gravity reads along +y of the IMU now (was -y). -->
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_laser" args="--x 0.270 --y 0.0 --z 0.140 --yaw 0.0150 --frame-id base_link --child-frame-id laser"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_imu" args="--x 0.270 --y 0.0 --z 0.140 --roll 1.5157 --pitch -0.0610 --yaw 3.1081 --frame-id base_link --child-frame-id imu_link"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_vesc_imu" args="--roll 0.0166 --pitch -0.0143 --yaw 1.5748 --frame-id base_link --child-frame-id vesc_imu"/>
+</launch>

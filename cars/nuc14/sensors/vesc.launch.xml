@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- nuc14 VESC (firmware 6.06, ELRS arbiter app, 4S): driver, ackermann -> VESC, wheel odometry (as the lab stack's low_level, without simple_mux). -->
+<launch>
+  <!-- Stable device name from the car's udev rule (STMicroelectronics -> /dev/VESC); ttyACMn order changes with the IMU. -->
+  <arg name="port" default="/dev/VESC"/>
+  <let name="cfg" value="/work/unicorn-rs/ros/.install/share/stack_master/config/CAR/vehicle_config.yaml"/>
+  <let name="car" value="/work/unicorn-rs/cars/nuc14/sensors/vesc.yaml"/>
+  <group>
+    <push_ros_namespace namespace="vesc"/>
+    <node pkg="vesc_driver" exec="vesc_driver_node" name="vesc_driver_node" output="screen"><param from="$(var cfg)"/><param from="$(var car)"/><param name="port" value="$(var port)"/></node>
+    <!-- nuc14: the node directly (not the package launch file) so this car's gains override the lab car's -->
+    <node pkg="vesc_ackermann" exec="ackermann_to_vesc_node" name="ackermann_to_vesc_node" output="screen"><param from="$(var cfg)"/><param from="$(var car)"/></node>
+    <!-- Wheel odometry without the steering command: the driver only echoes servo commands, so with
+         use_servo_cmd_to_calc_angular_velocity true /vesc/odom waits for the first one and is silent while
+         the drive gate is off. Off here: always 50 Hz (with VESC core), wheel speed only; yaw and
+         twist.angular.z stay 0, so rotation comes from the IMU (slam_node uses odom_speed_only).
+         The steering-derived yaw rate was a command, not a measurement, and 1.6-2.7x the true one. -->
+    <node pkg="vesc_ackermann" exec="vesc_to_odom_node" name="vesc_to_odom_node" output="screen">
+      <param from="$(var cfg)"/>
+      <param from="$(var car)"/>
+      <param name="use_servo_cmd_to_calc_angular_velocity" value="false"/>
+    </node>
+  </group>
+</launch>

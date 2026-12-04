@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- nuc14: every ROS 2 node talks over loopback only (docs/DDS.md). Nothing of DDS goes on the WiFi, so
+     the stack does not depend on the WiFi, and other cars on the same network never see it whatever their
+     ROS_DOMAIN_ID. The only outside endpoints are ur-pit's: the board (HTTP 7600) and the bridge (TCP/WebSocket 7401),
+     which read ROS here over loopback like every node and serve laptops with their own protocol, not DDS.
+     Unicast discovery on loopback (Linux lo has no multicast): ParticipantIndex auto, up to 200 participants. -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <Interfaces><NetworkInterface address="127.0.0.1"/></Interfaces>
+      <AllowMulticast>false</AllowMulticast>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>200</MaxAutoParticipantIndex>
+      <Peers><Peer address="localhost"/></Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

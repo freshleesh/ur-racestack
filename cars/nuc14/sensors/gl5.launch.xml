@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<!-- 2D lidar, main (sponsor, 2026-12-04): SOSLAB GL-5 (sensor 10.110.1.2:2000, PC 10.110.1.3:3000, 270 deg) -> /scan, frame `laser`.
+     Driver: unicorn-racing/SOSLAB_SDK (branch unicorn: soslab_gl5_driver by freshleesh).
+     time_offset -0.0428 s = first-beam time vs receive time, measured by freshleesh on nuc4 (2026-11-06: scan-to-scan
+     yaw rate vs the MicroStrain gyro, -33.4 ms at the scan centre, -9.4 ms more to the first beam). Same sensor and
+     driver; TODO re-measure on unicorn3 at the first car session (mount and wiring differ). The car needs the address 10.110.1.3/24 on the GL-5's interface. -->
+<launch>
+  <arg name="time_offset" default="-0.0428"/>
+  <arg name="diag_dir" default="/tmp/gl5diag" description="per-frame CSV and gap warnings; empty = off"/>
+  <!-- gl5_node exits when it cannot connect (urg_node retries by itself): respawn so a sensor powered up later is found. -->
+  <node pkg="soslab_gl5_driver" exec="gl5_node" name="gl5_node" output="screen" respawn="true" respawn_delay="2.0">
+    <param name="sensor_ip" value="10.110.1.2"/>
+    <param name="sensor_port" value="2000"/>
+    <param name="pc_ip" value="10.110.1.3"/>
+    <param name="pc_port" value="3000"/>
+    <param name="frame_id" value="laser"/>
+    <param name="topic" value="/scan"/>
+    <param name="fov_deg" value="270.0"/>
+    <param name="range_min" value="0.05"/>
+    <param name="range_max" value="25.0"/>
+    <param name="time_offset" value="$(var time_offset)"/>
+    <param name="diag_dir" value="$(var diag_dir)"/>
+  </node>
+</launch>

@@ -1,0 +1,13 @@
+# nuc14 VESC calibration, loaded after stack_master/config/CAR/vehicle_config.yaml (which is the lab car's).
+# Values of unicorn-racing-2027 src/unicorn_bringup/config/vesc.yaml (2026-11-27 new VESC, 2026-11-30 servo horn).
+/**:
+  ros__parameters:
+    servo_max: 0.89
+    servo_min: 0.06
+    speed_max: 46750.0
+    speed_min: -46750.0
+    speed_to_erpm_gain: 4675.0
+    speed_to_erpm_offset: 0.0
+    steering_angle_to_servo_gain: -1.0       # not re-measured after the 2026-11-30 servo horn change
+    steering_angle_to_servo_offset: 0.463
+    wheelbase: 0.33

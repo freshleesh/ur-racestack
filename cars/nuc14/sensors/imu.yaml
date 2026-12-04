@@ -1,0 +1,12 @@
+# nuc14 MicroStrain, values of unicorn-racing-2027 src/unicorn_bringup/config/microstrain.yaml
+microstrain_inertial_driver:
+  ros__parameters:
+    port: /dev/serial/by-id/usb-Lord_Microstrain_Lord_Inertial_Sensor_0000_6253.153089-if00
+    baudrate: 115200
+    frame_id: imu_link
+    use_enu_frame: true
+    timestamp_source: 0                          # ROS receive time: same clock as the other sensors
+    tf_mode: 0                                   # no dynamic TF from the device
+    publish_mount_to_frame_id_transform: false   # base_link -> imu_link comes from tf.launch.xml
+    imu_data_raw_rate: 100
+    imu_data_rate: 100

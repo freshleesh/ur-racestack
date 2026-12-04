@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<!-- nuc14: racestack 2D SLAM on the 2D lidar (/scan: Hokuyo or GL-5, the lidar2d slot). One module for both modes:
+       mode:=mapping       builds a map (no map needed); /map every 2 s for Pitwall;
+                           save with ur-pit Map tools (sets map_output, then calls /slam/write_map)
+                           -> <map_output>.pbstream (localize on this) and .pgm/.yaml
+       mode:=localization  localizes on map:=<.pbstream or .yaml>; set the start pose with Pitwall's INITIAL POSE.
+     /car_state/odom and map -> base_link come from here (no EKF on this car yet).
+     Not taken from config/slam_real_car.yaml: the floor mask and scan time offset were measured on the
+     Hokuyo; the Mid-360's are not measured. The MicroStrain's z axis points up (gravity +9.77 on z, checked 2026-11-25), so its yaw rate
+     gives the heading and the wheels only the speed (odom_speed_only, as config/slam_real_car.yaml). -->
+<launch>
+  <arg name="mode" default="mapping"/>
+  <arg name="map" default="none" description="none = no map (mapping)"/>
+  <let name="map_path" value="$(eval '\'\' if \'$(var map)\' == \'none\' else \'$(var map)\'')"/>
+  <arg name="map_output" default="/tmp/unicorn_slam_map" description="where /slam/write_map writes; ur-pit Save SLAM map as sets it per map"/>
+  <arg name="imu_topic" default="/imu/data" description="empty = no IMU (heading from the wheels)"/>
+  <node pkg="unicorn_slam_nodes" exec="slam_node" name="slam_node" output="screen">
+    <param name="mode" value="$(var mode)"/>
+    <param name="map_path" value="$(var map_path)"/>
+    <param name="map_output" value="$(var map_output)"/>
+    <param name="map_publish_period_s" value="2.0"/>
+    <param name="scan_topic" value="/scan"/>
+    <param name="odom_topic" value="/vesc/odom"/>
+    <param name="imu_topic" value="$(var imu_topic)"/>
+    <param name="use_odometry" value="true"/>
+    <param name="odom_timeout_s" value="0.2"/>
+    <param name="odom_speed_only" value="$(eval '\'$(var imu_topic)\' != \'\'')"/>
+    <param name="odom_speed_scale" value="1.0"/>  <!-- nuc14: speed_to_erpm_gain 4675 is already fitted to the map (2026-11-27); the wheel still reads long when the tyres slip -->
+    <param name="base_frame" value="base_link"/>
+    <param name="relocalization" value="true"/>
+    <param name="threaded_graph" value="true"/>
+    <param name="odom_out_topic" value="/car_state/odom"/>
+    <param name="publish_to_tf" value="true"/>
+  </node>
+</launch>
