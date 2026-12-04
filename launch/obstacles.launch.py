@@ -1,4 +1,4 @@
-"""Obstacle detection on the curve map (obstacle_node, 2026-12-02). Needs locest (/locest/odometry) and low_level (/scan).
+"""Obstacle detection on the curve map (obstacle_node, 2026-12-02). Needs a localization on /car_state/odom (locest) and low_level (/scan).
     ros2 launch locest_ros obstacles.launch.py map:=map_1127_1959 margin:=0.30 confirm:=3
 """
 from launch import LaunchDescription

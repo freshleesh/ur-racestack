@@ -12,12 +12,15 @@ Estimate (2026-12-02): two-stage (twostage.py) - lidar odometry on its own 3 s l
 /locest/submap (sensor_msgs/PointCloud2, frame map, submap_hz): the local map the estimate is matched with, placed on the
   map (the scans of the last est.two_sub_T seconds, one point per 5 cm).
 With est.two_odo 1 (default since 2026-12-02) the wheel is not used for the pose: the LO predicts with its own speed and
-  /locest/odometry twist.linear.x is the LO speed (the wheel is only used to see that the car stands still for the gyro bias).
+  /car_state/odom twist.linear.x is the LO speed (the wheel is only used to see that the car stands still for the gyro bias).
 /locest/path_current, /locest/path_previous (nav_msgs/Path, frame map, 2 Hz; previous latched): the lap being driven and
   the last full lap (laps.py: a lap ends back at the point where the car started driving).
 Wheel speed corrected with the VESC motor current (/vesc/sensors/core, est.wheel_cur) when vesc_msgs is available.
-Output:  /locest/odometry (nav_msgs/Odometry, frame map, child locest_base_link, IMU rate,
-  twist = wheel speed + yaw rate), TF map -> locest_base_link.  Point ff_controller at it with pose_topic:=/locest/odometry.
+Output:  /car_state/odom (nav_msgs/Odometry, frame map, child base_link from the launch files, IMU rate,
+  twist = LO speed + yaw rate), TF map -> base_link. Same topic and frames as racestack's localization (slam_node), so
+  either can feed the rest of a stack (2026-12-04; was /locest/odometry). ff_controller reads it by default.
+Map grid (grid_topic, '' = off): maps/<map>/grid/<map>.yaml + .pgm as a latched OccupancyGrid, published here (no
+  nav2 map_server needed): /locest/grid for our RViz, /map in racestack (ur-pit shows /map).
 Start: hold the car still >= 1 s (gyro bias), then give the pose with RViz "2D Pose Estimate" (/initialpose),
   or let it take the first pose of another odometry topic (init_from param, '' = off).
 """
@@ -30,7 +33,7 @@ import numpy as np
 import rclpy
 from geometry_msgs.msg import Point, PoseStamped, PoseWithCovarianceStamped, TransformStamped
 from visualization_msgs.msg import Marker, MarkerArray
-from nav_msgs.msg import Odometry, Path
+from nav_msgs.msg import OccupancyGrid, Odometry, Path
 from rcl_interfaces.msg import SetParametersResult
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -72,6 +75,10 @@ class LocestNode(Node):
         self.map_frame = P('map_frame', 'map')
         self.base_frame = P('base_frame', 'base_link')                 # car frame the sensors' TFs refer to
         self.out_frame = P('child_frame', 'locest_base_link')          # published child frame
+        # sensor frames: '' = take them from the messages' header.frame_id (gl5_laser in our stack, laser in racestack;
+        # imu_link in both). Was hard-coded gl5_laser until 2026-12-04.
+        self.laser_frame = P('laser_frame', '') or None
+        self.imu_frame = P('imu_frame', '') or None
         self.publish_tf = P('publish_tf', True)
         self.init_from = P('init_from', '')          # '' = only /initialpose
         self.bias_s = P('bias_still_s', 1.0)
@@ -100,7 +107,8 @@ class LocestNode(Node):
         self.scans = deque(maxlen=20)
         self.bias = None
         self.n_upd = 0; self.n_rej = 0; self.t_upd = deque(maxlen=200); self.inl = deque(maxlen=40)
-        self.pub = self.create_publisher(Odometry, P('odom_topic', '/locest/odometry'), 20)
+        self.pub = self.create_publisher(Odometry, P('odom_topic', '/car_state/odom'), 20)
+        self.publish_grid(P('grid_topic', ''))
         self.tfb = TransformBroadcaster(self)
         # the scan as locest sees it (beams outside est.min_range..est.max_range -> inf), same frame as /scan: for RViz
         out = P('scan_out_topic', '/locest/scan')
@@ -124,6 +132,44 @@ class LocestNode(Node):
         self.create_timer(2.0, self.status)
         self.get_logger().info(f'map {self.map_name} ({self.source}), waiting for TFs, IMU bias '
                                f'(car still {self.bias_s:.1f} s) and an initial pose (2D Pose Estimate or {self.init_from or "-"})')
+
+    def publish_grid(self, topic):
+        """maps/<map>/grid/<map>.yaml (map_server format, P5 pgm) -> latched OccupancyGrid on `topic`."""
+        if not topic:
+            return
+        y = os.path.join(self.maps_root, self.map_name, 'grid', self.map_name + '.yaml')
+        if not os.path.isfile(y):
+            self.get_logger().warn(f'no grid {y}: {topic} not published'); return
+        import yaml
+        meta = yaml.safe_load(open(y))
+        raw = open(os.path.join(os.path.dirname(y), meta['image']), 'rb').read()
+        tok, pos = [], 0
+        while len(tok) < 4:                                    # P5 header: magic, width, height, maxval (comments skipped)
+            while raw[pos:pos + 1].isspace(): pos += 1
+            if raw[pos:pos + 1] == b'#':
+                pos = raw.index(b'\n', pos) + 1; continue
+            end = pos
+            while not raw[end:end + 1].isspace(): end += 1
+            tok.append(raw[pos:end]); pos = end
+        if tok[0] != b'P5':
+            self.get_logger().warn(f'{meta["image"]}: not a binary pgm, {topic} not published'); return
+        w, h, mx = int(tok[1]), int(tok[2]), int(tok[3])
+        img = np.frombuffer(raw[pos + 1:pos + 1 + w * h], np.uint8).reshape(h, w).astype(float) / mx
+        occ = img if meta.get('negate', 0) else 1.0 - img
+        data = np.full(occ.shape, -1, np.int8)
+        data[occ > meta.get('occupied_thresh', 0.65)] = 100
+        data[occ < meta.get('free_thresh', 0.196)] = 0
+        g = OccupancyGrid()
+        g.header.frame_id = self.map_frame; g.header.stamp = self.get_clock().now().to_msg()
+        g.info.resolution = float(meta['resolution']); g.info.width = w; g.info.height = h
+        o = meta.get('origin', [0.0, 0.0, 0.0])
+        g.info.origin.position.x, g.info.origin.position.y = float(o[0]), float(o[1])
+        g.info.origin.orientation.z, g.info.origin.orientation.w = math.sin(o[2] / 2), math.cos(o[2] / 2)
+        g.data = np.flipud(data).ravel().tolist()               # pgm row 0 = top, grid row 0 = origin (bottom)
+        self.grid_pub = self.create_publisher(OccupancyGrid, topic, QoSProfile(
+            depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.grid_pub.publish(g)
+        self.get_logger().info(f'grid {w}x{h} @ {g.info.resolution} m on {topic}')
 
     def on_params(self, params):
         # est.* live (2026-11-30): e.g. ros2 param set /locest est.max_range 3.0 -> next scan, no restart / re-init.
@@ -171,15 +217,17 @@ class LocestNode(Node):
     def tfs_ready(self):
         if self.laser is not None:
             return True
+        if self.laser_frame is None or self.imu_frame is None:
+            return False                                   # no scan / IMU message seen yet
         try:
-            tl = self.tfbuf.lookup_transform(self.base_frame, 'gl5_laser', Time())
-            ti = self.tfbuf.lookup_transform(self.base_frame, 'imu_link', Time())
+            tl = self.tfbuf.lookup_transform(self.base_frame, self.laser_frame, Time())
+            ti = self.tfbuf.lookup_transform(self.base_frame, self.imu_frame, Time())
         except Exception:
             return False
         t = tl.transform
         self.laser = (t.translation.x, t.translation.y, yaw_of(t.rotation))
         self.Rz = quat_mat(ti.transform.rotation)[2]
-        self.get_logger().info(f'gl5_laser in {self.base_frame}: {np.round(self.laser, 3).tolist()}')
+        self.get_logger().info(f'{self.laser_frame} in {self.base_frame}: {np.round(self.laser, 3).tolist()}, IMU frame {self.imu_frame}')
         return True
 
     def v_at(self, t):
@@ -193,7 +241,7 @@ class LocestNode(Node):
             self.get_logger().warn(f'initial pose from {why} ignored: no gyro bias yet (keep the car still)')
             return
         if not self.tfs_ready():
-            self.get_logger().warn('initial pose ignored: TF base_link -> gl5_laser / imu_link not available yet')
+            self.get_logger().warn('initial pose ignored: TF base_link -> laser / IMU frame not available yet')
             return
         self.est = self.Est(self.F, self.laser, (x, y, yaw), params=self.prm)
         self.est.b = self.bias
@@ -218,6 +266,8 @@ class LocestNode(Node):
         self.odom.append((stamp(m.header), m.twist.twist.linear.x))
 
     def scan_cb(self, m):
+        if self.laser_frame is None:
+            self.laser_frame = m.header.frame_id
         r = np.asarray(m.ranges, np.float32)
         self.scans.append((stamp(m.header), m.time_increment, m.angle_min, m.angle_increment, r))
         if self.scan_pub is not None:
@@ -228,6 +278,8 @@ class LocestNode(Node):
             self.scan_pub.publish(m)
 
     def imu_cb(self, m):
+        if self.imu_frame is None:
+            self.imu_frame = m.header.frame_id
         if not self.tfs_ready():
             return
         t = stamp(m.header)
@@ -321,7 +373,7 @@ class LocestNode(Node):
 
     def status(self):
         if self.est is None:
-            self.get_logger().info(f'waiting: TFs {"ok" if self.laser else "-"}, gyro bias '
+            self.get_logger().info(f'waiting: TFs {"ok" if self.laser else "- (" + self.base_frame + " -> " + str(self.laser_frame) + ", " + str(self.imu_frame) + ")"}, gyro bias '
                                    f'{"%+.3f deg/s" % math.degrees(self.bias) if self.bias is not None else "- (keep still)"}, initial pose -',
                                    throttle_duration_sec=10.0)
             return

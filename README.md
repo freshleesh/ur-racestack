@@ -10,12 +10,12 @@ Read this before you write or change a planner or controller.
 ```
                       ┌──────────────────────────── locest_node (/locest) ───────────────────────────────┐
 /scan (GL-5, 40 Hz) ──┤ deskew per beam ─► lidar odometry (LO) on its own local map (= "submap", 5 s)   │
-/microstrain/imu/     │                    prediction: gyro yaw rate + LO speed (no wheel)              │──► /locest/odometry  (pose + speed, ~100 Hz)
+/microstrain/imu/     │                    prediction: gyro yaw rate + LO speed (no wheel)              │──► /car_state/odom  (pose + speed, ~100 Hz)
   data_raw (yaw rate)─┤                    the submap is matched to the curve map at every scan ──►     │──► TF map -> base_link
 /vesc/odom ───────────┤ (wheel: only "is the car standing still?" for the gyro bias)  map <- odom (slow)  │──► /locest/submap, /locest/scan, lap paths
 /vesc/sensors/core ───┘                                                                                  │
                       └──────────────────────────────────────────────────────────────────────────────────┘
-                                                       │ /locest/odometry
+                                                       │ /car_state/odom 
 /scan ─────────────────► obstacle_node (/obstacles): points > margin inside the track ─► clusters ─► tracks
                                                        ──► /obstacles/tracks, /obstacles/poses, /obstacles/markers
 ```
@@ -41,12 +41,16 @@ If the start pose is badly wrong, the localization does **not** recover by itsel
 
 ## Topics
 
+Since 2026-12-04 the pose topic is `/car_state/odom`, the topic of racestack's localization
+([unicorn-racing/ur-racestack](https://github.com/unicorn-racing/ur-racestack)), so locest and racestack's `slam_node`
+are interchangeable for everything that reads the pose (bags before that day have it as `/locest/odometry`).
+
 ### locest_node (`/locest`)
 
 | Topic | Type | Frame | Rate | Content |
 |---|---|---|---|---|
-| `/locest/odometry` | nav_msgs/Odometry | `map` → `base_link` | IMU rate (~100 Hz) | **The pose to use.** Position and yaw of `base_link`; covariance in `pose.covariance` (x, y, yaw entries). `twist.linear.x` = forward speed from the lidar odometry (**not** the wheel); `twist.angular.z` = gyro yaw rate (bias removed). |
-| TF `map → base_link` | tf2 | | same | Same pose as `/locest/odometry`. |
+| `/car_state/odom` | nav_msgs/Odometry | `map` → `base_link` | IMU rate (~100 Hz) | **The pose to use.** Position and yaw of `base_link`; covariance in `pose.covariance` (x, y, yaw entries). `twist.linear.x` = forward speed from the lidar odometry (**not** the wheel); `twist.angular.z` = gyro yaw rate (bias removed). |
+| TF `map → base_link` | tf2 | | same | Same pose as `/car_state/odom`. |
 | `/locest/submap` | sensor_msgs/PointCloud2 | `map` | 5 Hz | The local map that is matched to the curve map (last `est.two_sub_T` s of scans, one point per 5 cm). Debug / RViz. |
 | `/locest/scan` | sensor_msgs/LaserScan | `gl5_laser` | 40 Hz | `/scan` with the beams outside `est.min_range..est.max_range` set to inf, i.e. the beams locest really uses. |
 | `/locest/path_current` | nav_msgs/Path | `map` | 2 Hz | The lap being driven. |
@@ -88,7 +92,7 @@ Measured offline on the 2026-11-28 to 2026-12-02 bags:
 
 ## Using it in a planner / controller
 
-- **Pose**: subscribe to `/locest/odometry`; the TF `map → base_link` carries the same pose. Positions are in the
+- **Pose**: subscribe to `/car_state/odom`; the TF `map → base_link` carries the same pose. Positions are in the
   raceline frame, so `raceline.csv` (columns `s_m, x_m, y_m, psi_rad, kappa_radpm, vx_mps, ax_mps2, d_left, d_right`)
   can be used directly.
 - **Freshness**: check the message age yourself. `ff_controller` stops when the pose is older than 0.2 s

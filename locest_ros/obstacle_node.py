@@ -1,6 +1,6 @@
 """obstacle_node: obstacles on the track from the GL-5 scan + the locest pose (2026-12-02, obstacles.py).
 
-In : /scan, /locest/odometry (each beam placed with the pose at its own time), TF base_link -> gl5_laser.
+In : /scan, /car_state/odom (locest or racestack's slam_node) (each beam placed with the pose at its own time), TF base_link -> the scan's frame (gl5_laser in our stack, laser in racestack).
 Out: /obstacles/markers  (visualization_msgs/MarkerArray: cylinder + id/speed text per confirmed obstacle)
      /obstacles/poses    (geometry_msgs/PoseArray: confirmed obstacle centres, frame map)
      /obstacles/points   (sensor_msgs/PointCloud2: this scan's candidate points inside the race area)
@@ -51,7 +51,7 @@ class ObstacleNode(Node):
         self.pub_p = self.create_publisher(PoseArray, '/obstacles/poses', 5)
         self.pub_c = self.create_publisher(PointCloud2, '/obstacles/points', qos_profile_sensor_data)
         self.pub_t = self.create_publisher(Float32MultiArray, '/obstacles/tracks', 5)
-        self.create_subscription(Odometry, P('odom_topic', '/locest/odometry'), self.odom_cb, qos_profile_sensor_data)
+        self.create_subscription(Odometry, P('odom_topic', '/car_state/odom'), self.odom_cb, qos_profile_sensor_data)
         self.create_subscription(LaserScan, P('scan_topic', '/scan'), self.scan_cb, qos_profile_sensor_data)
         self.n_prev = 0
         self.get_logger().info(f'map {name}, margin {self.det.margin} m, confirm {self.det.confirm} scans')
@@ -74,10 +74,10 @@ class ObstacleNode(Node):
             yaw = self.od[-1][3] + (yaw - self.od[-1][3] + math.pi) % (2 * math.pi) - math.pi
         self.od.append((m.header.stamp.sec + 1e-9 * m.header.stamp.nanosec, m.pose.pose.position.x, m.pose.pose.position.y, yaw))
 
-    def laser_tf(self):
+    def laser_tf(self, frame):
         if self.laser is None:
             try:
-                t = self.tfbuf.lookup_transform(self.base_frame, 'gl5_laser', Time()).transform
+                t = self.tfbuf.lookup_transform(self.base_frame, frame, Time()).transform
                 q = t.rotation
                 self.laser = (t.translation.x, t.translation.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
             except Exception:
@@ -85,7 +85,7 @@ class ObstacleNode(Node):
         return self.laser
 
     def scan_cb(self, m):
-        L = self.laser_tf()
+        L = self.laser_tf(m.header.frame_id)
         if L is None or len(self.od) < 2:
             return
         O = np.array(self.od)

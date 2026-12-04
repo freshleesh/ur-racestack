@@ -7,9 +7,11 @@
                      (no lidar odometry, no factor graph, no motor-current wheel correction) - the version that ran
                      well on the unchanged track
   estimator:=fg      sliding-window factor graph (fg.py)
-Publishes /locest/odometry + TF map -> <child_frame> (base_link from the manager profiles, locest_base_link by default). Needs low_level.
-Also serves the map's 2D grid (maps/<map>/grid/<map>.yaml) on /locest/grid for RViz (grid:=false to skip):
-a small OccupancyGrid, sent once (transient local).
+Publishes /car_state/odom + TF map -> <child_frame> (base_link from the manager profiles, locest_base_link by default):
+the same topic as racestack's localization, so it plugs into either stack (2026-12-04; was /locest/odometry). Needs low_level.
+Also publishes the map's 2D grid (maps/<map>/grid/<map>.yaml) on grid_topic (/locest/grid; /map in racestack; grid:=false
+to skip): a small OccupancyGrid, sent once (transient local), by locest_node itself (no nav2 map_server).
+Topics in: scan_topic /scan, imu_topic /microstrain/imu/data_raw (racestack: /imu/data_raw), wheel /vesc/odom.
 Start: keep the car still ~1 s, then RViz "2D Pose Estimate" (or init_from:=<odometry topic> to take its first pose).
 """
 import os
@@ -36,16 +38,11 @@ def _nodes(context):
                                'child_frame': LaunchConfiguration('child_frame'),
                                'est.min_range': float(LaunchConfiguration('min_range').perform(context)),
                                'est.max_range': float(LaunchConfiguration('max_range').perform(context)),
-                               'est.min_inlier': float(LaunchConfiguration('min_inlier').perform(context))}])]
-    # 2D grid for RViz (maps/<map>/grid/<map>.yaml)
-    grid = os.path.join(root, name, 'grid', name + '.yaml')
-    if LaunchConfiguration('grid').perform(context).lower() in ('1', 'true') and os.path.isfile(grid):
-        nodes += [
-            Node(package='nav2_map_server', executable='map_server', name='locest_map_server', output='screen',
-                 parameters=[{'yaml_filename': grid, 'topic_name': '/locest/grid', 'frame_id': 'map'}]),
-            Node(package='nav2_lifecycle_manager', executable='lifecycle_manager', name='locest_map_lifecycle',
-                 output='screen', parameters=[{'autostart': True, 'node_names': ['locest_map_server']}]),
-        ]
+                               'est.min_inlier': float(LaunchConfiguration('min_inlier').perform(context)),
+                               'imu_topic': LaunchConfiguration('imu_topic'),
+                               'odom_topic': LaunchConfiguration('odom_topic'),
+                               'grid_topic': LaunchConfiguration('grid_topic').perform(context)
+                               if LaunchConfiguration('grid').perform(context).lower() in ('1', 'true') else ''}])]
     return nodes
 
 
@@ -58,6 +55,9 @@ def generate_launch_description():
         DeclareLaunchArgument('estimator', default_value='two'),
         DeclareLaunchArgument('submap', default_value='5.0'),   # [s] est.two_sub_T at start (live: RViz System panel slider)
         DeclareLaunchArgument('grid', default_value='true'),
+        DeclareLaunchArgument('grid_topic', default_value='/locest/grid'),
+        DeclareLaunchArgument('imu_topic', default_value='/microstrain/imu/data_raw'),
+        DeclareLaunchArgument('odom_topic', default_value='/car_state/odom'),
         # GL-5 beams closer than this are dropped: since 2026-11-27 something on the car blocks ~+-75..90 deg at 0.12-0.14 m
         DeclareLaunchArgument('min_range', default_value='0.3'),
         # beams farther than this are dropped (2026-11-30: curve map replays 1350 / 1657 at 5 m vs 12 m: lateral within
