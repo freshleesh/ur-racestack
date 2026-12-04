@@ -99,6 +99,10 @@ pub struct Params {
     pub w_prev_qp: f64,
     pub curv_speed_ref: f64,
     pub near_tight: f64,
+    /// Coming back from beside the raceline, do not cross it unless the A* path does (an obstacle).
+    pub no_cross: bool,
+    /// Smoothness on the path's real curvature change instead of d'' (experimental).
+    pub real_curvature: bool,
     /// Curvature of the sent path from points this many cells apart (not neighbours), and its limit [1/m].
     pub kappa_span: usize,
     pub kappa_max: f64,
@@ -151,6 +155,8 @@ impl Default for Params {
             w_prev_qp: 0.5,
             curv_speed_ref: 2.0,
             near_tight: 0.6,
+            no_cross: true,
+            real_curvature: false,
             a_lat_max: 4.0,
             a_brake: 3.0,
             stop_margin: 0.3,
@@ -644,6 +650,22 @@ impl Planner {
                 continue;
             }
         }
+        // coming back to the raceline from one side, the path stays on that side until the A* path (an obstacle) takes it
+        // across: it meets the line tangentially instead of swinging past it (astarbug, 2026-12-05: the user's "go round
+        // wide and meet the line"; the smoothing alone overshot 0.34 m to the inside)
+        if p.no_cross && car_d.abs() > p.dd {
+            let side = car_d.signum();
+            for k in 1..n {
+                if raw[k] * side < -0.1 {
+                    break; // the A* path goes well over to the other side: an obstacle on this side
+                }
+                if side < 0.0 && lo[k] <= 0.0 {
+                    hi[k] = hi[k].min(0.0);
+                } else if side > 0.0 && hi[k] >= 0.0 {
+                    lo[k] = lo[k].max(0.0);
+                }
+            }
+        }
         // the path starts at the car, in its direction: the A* may start anywhere in the car's column (w_start), but a
         // path that starts on the raceline while the car is still beside it (just past an obstacle) gave ff a 0.4 m
         // step and full lock for 1.5 s (bag_1796389426, 2026-12-04)
@@ -665,7 +687,8 @@ impl Planner {
         }
         let prev_k: Vec<Option<f64>> = cells.iter().map(|&(i, _)| prev_d[i]).collect();
         let f_v = (v.abs() / p.curv_speed_ref.max(0.1)).powi(2).max(1.0);
-        let d = smooth_in_corridor(&raw, &lo, &hi, &prev_k, p.ds, [p.w_offset_qp, p.w_curv * f_v, p.w_jerk, p.w_prev_qp]);
+        let kr_k: Vec<f64> = cells.iter().map(|&(i, _)| track.kappa(car_s + i as f64 * p.ds)).collect();
+        let d = smooth_in_corridor(&raw, &lo, &hi, &prev_k, p.ds, [p.w_offset_qp, p.w_curv * f_v, p.w_jerk, p.w_prev_qp], &kr_k, p.real_curvature);
         let s: Vec<f64> = cells.iter().map(|&(i, _)| car_s + i as f64 * p.ds).collect();
         let xy: Vec<(f64, f64)> = s.iter().zip(&d).map(|(&s, &d)| track.cartesian(s, d)).collect();
         let n = xy.len();
@@ -773,48 +796,92 @@ fn interp_prev(prev: &[(f64, f64)], track: &Track, s: f64) -> Option<f64> {
     Some(prev[k - 1].1 + f * (prev[k].1 - prev[k - 1].1))
 }
 
-/// The smoothest `d` within `lo ..= hi` (see `Params::w_offset_qp`), weights `[offset, curvature, jerk, previous]`:
-/// a small box-constrained QP solved by an active set (a variable is pinned at a bound while the gradient pushes it
-/// out and released when it pulls it in), each step a dense Cholesky solve (n ~ 120). Returns the clamped result.
-fn smooth_in_corridor(raw: &[f64], lo: &[f64], hi: &[f64], prev: &[Option<f64>], ds: f64, w: [f64; 4]) -> Vec<f64> {
+/// The smoothest `d` within `lo ..= hi` (see `Params::w_offset_qp`), weights `[offset, curvature change, jerk,
+/// previous]`, `kr` the raceline's curvature per column. Smoothness is measured on the path's real curvature
+/// `k = (kr + d'') / (1 - kr d)` (2026-12-05, the user's ask): the change of `k` along the path minus the raceline's own
+/// change. On the raceline that is 0; a straight line or a wide arc through a corner is nearly free, so the path can
+/// stay wide and meet the raceline tangentially (with d'' it had to bend like the raceline: astarbug cut inside).
+/// `k` is linearised about the last solution (3 rounds, from the raceline); each round is a box-constrained QP.
+fn smooth_in_corridor(raw: &[f64], lo: &[f64], hi: &[f64], prev: &[Option<f64>], ds: f64, w: [f64; 4], kr: &[f64], real: bool) -> Vec<f64> {
     let n = raw.len();
     let clamp = |x: &[f64]| -> Vec<f64> { x.iter().zip(lo.iter().zip(hi)).map(|(&v, (&l, &u))| v.clamp(l, u)).collect() };
-    if n < 5 {
+    if n < 6 {
         return clamp(raw);
     }
-    let [w0, w2, w3, wp] = w;
-    // J = 1/2 x'Hx + g'x  =  sum ds * (w0 d^2 + w2 d''^2 + w3 d'''^2 + wp (d - prev)^2)
-    let mut h = vec![0.0; n * n];
-    let mut g = vec![0.0; n];
-    let mut add = |coef: &[(usize, f64)], wt: f64| {
-        for &(a, ca) in coef {
-            for &(b, cb) in coef {
-                h[a * n + b] += 2.0 * wt * ca * cb;
+    let [w0, wk, w3, wp] = w;
+    let (s2, s3) = (1.0 / (ds * ds), 1.0 / (ds * ds * ds));
+    let mut x = clamp(raw);
+    let mut bar = vec![0.0; n]; // linearisation point: the raceline first
+    for _round in 0..if real { 3 } else { 1 } {
+        // J = 1/2 x'Hx + g'x = sum over ds of: w0 d^2 + wk e^2 + w3 (third difference)^2 + wp (d - prev)^2
+        let mut h = vec![0.0; n * n];
+        let mut g = vec![0.0; n];
+        let mut add = |coef: &[(usize, f64)], c0: f64, wt: f64| {
+            for &(a, ca) in coef {
+                g[a] += 2.0 * wt * c0 * ca;
+                for &(b, cb) in coef {
+                    h[a * n + b] += 2.0 * wt * ca * cb;
+                }
+            }
+        };
+        for i in 0..n {
+            add(&[(i, 1.0)], 0.0, w0 * ds);
+            if let Some(pd) = prev[i] {
+                add(&[(i, 1.0)], -pd, wp * ds);
             }
         }
-    };
-    for i in 0..n {
-        add(&[(i, 1.0)], w0 * ds);
-        if prev[i].is_some() {
-            add(&[(i, 1.0)], wp * ds);
+        for i in 1..n - 2 {
+            add(&[(i - 1, -s3), (i, 3.0 * s3), (i + 1, -3.0 * s3), (i + 2, s3)], 0.0, w3 * ds);
         }
-    }
-    let (s2, s3) = (1.0 / (ds * ds), 1.0 / (ds * ds * ds));
-    for i in 1..n - 1 {
-        add(&[(i - 1, s2), (i, -2.0 * s2), (i + 1, s2)], w2 * ds);
-    }
-    for i in 1..n - 2 {
-        add(&[(i - 1, -s3), (i, 3.0 * s3), (i + 1, -3.0 * s3), (i + 2, s3)], w3 * ds);
-    }
-    for i in 0..n {
-        if let Some(pd) = prev[i] {
-            g[i] -= 2.0 * wp * ds * pd;
+        if !real {
+            // the curvature relative to the raceline: d'' (the 2026-12-04 form)
+            for i in 1..n - 1 {
+                add(&[(i - 1, s2), (i, -2.0 * s2), (i + 1, s2)], 0.0, wk * ds);
+            }
+            x = solve_box_qp(&h, &g, lo, hi, &x);
+            break;
         }
+        // real curvature of column k, affine in d: k_k = A (d[k-1] - 2 d[k] + d[k+1]) + B d[k] + C
+        let lin: Vec<(f64, f64, f64)> = (0..n)
+            .map(|k| {
+                if k == 0 || k == n - 1 {
+                    return (0.0, 0.0, kr[k]);
+                }
+                let dd = (bar[k - 1] - 2.0 * bar[k] + bar[k + 1]) * s2;
+                let den = (1.0 - kr[k] * bar[k]).max(0.2);
+                let a = 1.0 / den;
+                let b = kr[k] * (kr[k] + dd) * a * a;
+                let kb = (kr[k] + dd) * a;
+                (a * s2, b, kb - a * dd - b * bar[k])
+            })
+            .collect();
+        for k in 1..n - 2 {
+            // e = (k[k+1] - k[k]) / ds - (kr[k+1] - kr[k]) / ds
+            let (a0, b0, c0) = lin[k];
+            let (a1, b1, c1) = lin[k + 1];
+            let coef = [
+                (k - 1, -a0 / ds),
+                (k, (2.0 * a0 - b0 + a1) / ds),
+                (k + 1, (-a0 - 2.0 * a1 + b1) / ds),
+                (k + 2, a1 / ds),
+            ];
+            add(&coef, (c1 - c0 - (kr[k + 1] - kr[k])) / ds, wk * ds);
+        }
+        x = solve_box_qp(&h, &g, lo, hi, &x);
+        bar.clone_from(&x);
     }
+    x
+}
+
+/// Minimises `1/2 x'Hx + g'x` (H banded, half bandwidth `BW`) within `lo ..= hi` by an active set (a variable is pinned
+/// at a bound while the gradient pushes it out and released when it pulls it in), each step a banded Cholesky solve.
+fn solve_box_qp(h: &[f64], g: &[f64], lo: &[f64], hi: &[f64], x0: &[f64]) -> Vec<f64> {
+    let n = x0.len();
+    let clamp = |x: &[f64]| -> Vec<f64> { x.iter().zip(lo.iter().zip(hi)).map(|(&v, (&l, &u))| v.clamp(l, u)).collect() };
     let pinned = |i: usize| hi[i] - lo[i] < 1e-9;
     // 0 free, -1 at lo, +1 at hi
     let mut state: Vec<i8> = (0..n).map(|i| if pinned(i) { -1 } else { 0 }).collect();
-    let mut x = clamp(raw);
+    let mut x = clamp(x0);
     for _ in 0..4 * n {
         for i in 0..n {
             match state[i] {

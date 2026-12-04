@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::time::Instant;
 use unicorn_astar::{Params, Planner, PointMemory, Track};
 use unicorn_core::msgs::BehaviorStrategy as CoreStrategy;
-use unicorn_nodes::node_util::{f64_or, i64_or, now, on_msg, str_or};
+use unicorn_nodes::node_util::{bool_or, f64_or, i64_or, now, on_msg, str_or};
 use unicorn_nodes::{convert, params_to_yaml, sensor_qos, spin, tf, yaw_from_quat, NodeResult};
 
 struct State {
@@ -72,6 +72,8 @@ fn main() -> NodeResult {
         w_prev_qp: f64_or(&y, "w_prev_qp", d.w_prev_qp),
         curv_speed_ref: f64_or(&y, "curv_speed_ref", d.curv_speed_ref),
         near_tight: f64_or(&y, "near_tight", d.near_tight),
+        no_cross: bool_or(&y, "no_cross", d.no_cross),
+        real_curvature: bool_or(&y, "real_curvature", d.real_curvature),
         a_lat_max: f64_or(&y, "a_lat_max", d.a_lat_max),
         a_brake: f64_or(&y, "a_brake", d.a_brake),
         stop_margin: f64_or(&y, "stop_margin", d.stop_margin),
