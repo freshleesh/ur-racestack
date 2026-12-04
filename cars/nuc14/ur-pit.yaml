@@ -280,6 +280,6 @@ bridge:
     metrics_json: /ur_pit/metrics
     events_text: /ur_pit/events
     overlay_paths: [/ur_pit/local_path, /ur_pit/avoid_path, /ur_pit/recovery_path]
-    overlay_markers: [/ur_pit/obstacles]
+    overlay_markers: [/ur_pit/obstacles, /astar/costmap]   # /astar/costmap: the A* planner's grid (blocked red, near orange, allowed band grey)
     tf_frames: [map, base_link, laser, imu_link]
 

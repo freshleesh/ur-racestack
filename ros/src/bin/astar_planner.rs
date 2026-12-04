@@ -5,7 +5,8 @@
 //! Out: `/behavior_strategy` (BehaviorStrategy, `local_wpnts` = the plan from the car on, state `ASTAR` or
 //!      `ASTAR_BLOCKED`), the topic racestack's state machine publishes, so its controllers and ff follow it; ur-pit
 //!      draws it as the local path. `/astar/state` (String JSON: offset, blocked, points, timing) and `/astar/path` (nav_msgs/Path, z = planned speed)
-//!      for monitoring.
+//!      for monitoring; `/astar/costmap` (MarkerArray, map frame, every `costmap_every` plans): blocked cells red,
+//!      cells near obstacles orange, the allowed band of the car's centre grey (ur-pit overlay, RViz).
 //! Plans once per scan. Parameters: the fields of `unicorn_astar::Params` (same names), `scan_range_max`, topics.
 
 use futures::executor::LocalPool;
@@ -15,6 +16,7 @@ use r2r::sensor_msgs::msg::LaserScan;
 use r2r::std_msgs::msg::String as StringMsg;
 use r2r::tf2_msgs::msg::TFMessage;
 use r2r::ur_msgs::msg::{BehaviorStrategy, WpntArray};
+use r2r::visualization_msgs::msg::{Marker, MarkerArray};
 use r2r::{Clock, ClockType, QosProfile};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -89,11 +91,17 @@ fn main() -> NodeResult {
         car: None,
         seed_s: None,
         tf: tf::Buffer::default(),
-        planner: Planner::new(params),
+        planner: {
+            let mut pl = Planner::new(params);
+            pl.export_grid = true;
+            pl
+        },
     }));
     let out = node.create_publisher::<BehaviorStrategy>(&out_t, QosProfile::default().keep_last(1))?;
     let mon = node.create_publisher::<StringMsg>("/astar/state", QosProfile::default())?;
     let path_pub = node.create_publisher::<Path>("/astar/path", QosProfile::default().keep_last(1))?;
+    let cost_pub = node.create_publisher::<MarkerArray>("/astar/costmap", QosProfile::default().keep_last(1))?;
+    let costmap_every = i64_or(&y, "costmap_every", 4).max(1) as u64;
     let clock = Rc::new(RefCell::new(Clock::create(ClockType::RosTime)?));
     let pool = LocalPool::new();
     let spawner = pool.spawner();
@@ -188,6 +196,39 @@ fn main() -> NodeResult {
                 plan.margin_scale
             ),
         });
+        if n_plans % costmap_every == 0 {
+            if let Some(g) = &plan.grid {
+                let stamp = convert::stamp_of(t_now);
+                let pt = |s: f64, d: f64| {
+                    let (x, y) = track.cartesian(s, d);
+                    r2r::geometry_msgs::msg::Point { x, y, z: 0.0 }
+                };
+                let color = |r: f32, gg: f32, b: f32, a: f32| r2r::std_msgs::msg::ColorRGBA { r, g: gg, b, a };
+                let mk = |id: i32, kind: i32, points: Vec<r2r::geometry_msgs::msg::Point>, c: r2r::std_msgs::msg::ColorRGBA, sx: f64, sy: f64| {
+                    let mut m = Marker::default();
+                    m.header.frame_id = "map".into();
+                    m.header.stamp = stamp.clone();
+                    m.ns = "astar_costmap".into();
+                    m.id = id;
+                    m.type_ = kind;
+                    m.action = 0;
+                    m.pose.orientation.w = 1.0;
+                    m.scale.x = sx;
+                    m.scale.y = sy;
+                    m.scale.z = 0.01;
+                    m.color = c;
+                    m.points = points;
+                    m
+                };
+                let (ds, dd) = (st.planner.params.ds, st.planner.params.dd);
+                let mut arr = MarkerArray::default();
+                arr.markers.push(mk(0, 6, g.blocked.iter().map(|&(s, d)| pt(s, d)).collect(), color(1.0, 0.2, 0.25, 0.8), ds, dd));
+                arr.markers.push(mk(1, 6, g.near.iter().map(|&(s, d, _)| pt(s, d)).collect(), color(1.0, 0.65, 0.1, 0.45), ds, dd));
+                arr.markers.push(mk(2, 4, g.bounds.iter().map(|&(s, lo, _)| pt(s, lo)).collect(), color(0.6, 0.6, 0.6, 0.8), 0.02, 0.0));
+                arr.markers.push(mk(3, 4, g.bounds.iter().map(|&(s, _, hi)| pt(s, hi)).collect(), color(0.6, 0.6, 0.6, 0.8), 0.02, 0.0));
+                let _ = cost_pub.publish(&arr);
+            }
+        }
         n_plans += 1;
         if n_plans % 400 == 1 {
             r2r::log_info!(&lg, "plan {n_plans}: {} points, offset {:.2} m, {ms:.1} ms", pts.len(), plan.max_offset);

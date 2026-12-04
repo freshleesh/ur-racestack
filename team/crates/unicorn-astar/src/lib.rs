@@ -195,6 +195,19 @@ pub struct Plan {
     pub expanded: usize,
     /// The margin factor of `margin_steps` the plan was found with (1 = full margins).
     pub margin_scale: f64,
+    /// The cost grid of the try that made the plan, when `Planner::export_grid` is set (for display).
+    pub grid: Option<CostGrid>,
+}
+
+/// The search grid as seen by A*, in the raceline's Frenet frame.
+#[derive(Debug, Clone, Default)]
+pub struct CostGrid {
+    /// Blocked cells `(s, d)` (inflated lidar points).
+    pub blocked: Vec<(f64, f64)>,
+    /// Free cells with an obstacle-proximity cost of at least half the maximum `(s, d, cost 0..1)`.
+    pub near: Vec<(f64, f64, f64)>,
+    /// Allowed band of the car's centre per column `(s, d_min, d_max)`.
+    pub bounds: Vec<(f64, f64, f64)>,
 }
 
 #[derive(Copy, Clone, PartialEq)]
@@ -222,13 +235,15 @@ impl PartialOrd for Open {
 
 pub struct Planner {
     pub params: Params,
+    /// Fill `Plan::grid` (costs a few hundred small allocations per plan).
+    pub export_grid: bool,
     /// The last plan as `(s, d)`, for `w_prev`.
     prev: Vec<(f64, f64)>,
 }
 
 impl Planner {
     pub fn new(params: Params) -> Self {
-        Self { params, prev: Vec::new() }
+        Self { params, export_grid: false, prev: Vec::new() }
     }
 
     /// Plans from the car at `(car_s, car_d)` with speed `v`; `points` are lidar points as `(s, d)`.
@@ -326,6 +341,21 @@ impl Planner {
             d >= bounds[i].0 - 1e-9 && d <= bounds[i].1 + 1e-9 && (i == 0 || count[idx(i, j)] < min_pts)
         };
         let blocked_cells = count.iter().filter(|&&c| c >= min_pts).count();
+        let grid = self.export_grid.then(|| {
+            let mut g = CostGrid::default();
+            for i in 0..ns {
+                let s = car_s + i as f64 * p.ds;
+                g.bounds.push((track.wrap(s), bounds[i].0, bounds[i].1));
+                for j in 0..nd {
+                    if count[idx(i, j)] >= min_pts {
+                        g.blocked.push((track.wrap(s), d_of(j)));
+                    } else if near[idx(i, j)] >= 0.5 {
+                        g.near.push((track.wrap(s), d_of(j), near[idx(i, j)]));
+                    }
+                }
+            }
+            g
+        });
 
         // previous plan, as d along this grid's columns (None where it does not reach)
         let prev_d: Vec<Option<f64>> = (0..ns)
@@ -457,6 +487,7 @@ impl Planner {
                 blocked_cells,
                 expanded,
                 margin_scale: 1.0,
+                grid,
             },
             prev,
         )
@@ -718,6 +749,16 @@ mod tests {
         let kmax = plan.wpnts.iter().map(|w| w.kappa_radpm.abs()).fold(0.0, f64::max);
         // the circle itself is 1/6 1/m; a 0.3 m sidestep over ~1 m needs about 1.5 1/m, not grid spikes of 4+
         assert!(kmax < 2.0, "curvature up to {kmax:.2} 1/m");
+    }
+
+    #[test]
+    fn exports_the_grid_on_request() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        assert!(pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(1.5, 0.0)).grid.is_none());
+        pl.export_grid = true;
+        let g = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(1.5, 0.0)).grid.unwrap();
+        assert!(!g.blocked.is_empty() && !g.near.is_empty() && g.bounds.len() > 25);
     }
 
     #[test]
