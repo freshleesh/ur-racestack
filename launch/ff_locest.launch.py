@@ -1,4 +1,4 @@
-"""ff controller driving on locest (/locest/odometry). Same config as ff_controller.launch.py.
+"""ff controller driving on locest (/car_state/odom). Same config as ff_controller.launch.py.
 
     ros2 launch unicorn_control ff_locest.launch.py map:=map_1123_1442 [speed_scale:=0.3] [v_max:=2.0]
 
@@ -15,7 +15,7 @@ from launch_ros.actions import Node
 
 def _nodes(context):
     cfg = os.path.join(get_package_share_directory('unicorn_control'), 'config', 'ff_controller.yaml')
-    over = {'map': LaunchConfiguration('map').perform(context), 'pose_topic': '/locest/odometry'}
+    over = {'map': LaunchConfiguration('map').perform(context), 'pose_topic': '/car_state/odom'}
     for k in ('speed_scale', 'v_max'):
         v = LaunchConfiguration(k).perform(context)
         if v:

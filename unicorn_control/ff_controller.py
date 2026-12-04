@@ -2,7 +2,7 @@
 
     ros2 launch unicorn_control ff_controller.launch.py map:=<map> [speed_scale:=0.3]
 
-Inputs : /locest/odometry (pose in map), /vesc/odom (wheel speed),
+Inputs : /car_state/odom (pose in map: locest or racestack's slam_node, pose_topic), /vesc/odom (wheel speed),
          /microstrain/imu/data (yaw rate, rotated into base_link via TF), raceline maps/<map>/raceline/raceline.csv
 Output : /drive (-> cmd_gate -> VESC)
 Debug  : /ff/raceline (Path, latched), /ff/target (PointStamped: preview point),
@@ -114,11 +114,12 @@ class FFNode(Node):
         self.latched = None
         self.lap_s, self.lap_t0, self.laps = None, None, 0
         self.buf = static_tf_buffer(self)
-        self.create_subscription(Odometry, P('pose_topic', '/locest/odometry'), self.pose_cb,
+        self.create_subscription(Odometry, P('pose_topic', '/car_state/odom'), self.pose_cb,
                                  qos_profile_sensor_data)
         self.create_subscription(Odometry, '/vesc/odom', self.wheel_cb, 10)
-        self.create_subscription(Imu, '/microstrain/imu/data', self.imu_cb, qos_profile_sensor_data)
-        self.drive_pub = self.create_publisher(AckermannDriveStamped, '/drive', 10)
+        self.create_subscription(Imu, P('imu_topic', '/microstrain/imu/data'), self.imu_cb, qos_profile_sensor_data)   # racestack: /imu/data
+        # /drive -> our cmd_gate; racestack: /vesc/high_level/ackermann_cmd -> its drive gate (same slot as its L1 controller)
+        self.drive_pub = self.create_publisher(AckermannDriveStamped, P('drive_topic', '/drive'), 10)
         self.dbg_pub = self.create_publisher(Float64MultiArray, '/ff/debug', 10)
         self.tgt_pub = self.create_publisher(PointStamped, '/ff/target', 10)
         self.state_pub = self.create_publisher(String, '/ff/state', 10)
