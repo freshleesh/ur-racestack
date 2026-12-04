@@ -38,12 +38,16 @@ The tools find maps and configs relative to this folder (`UNICORN_TEAM` override
 Follows the raceline and steps around what the lidar sees. The search grid runs ahead of the car in the raceline's
 Frenet frame (`s` along, `d` across, 0.10 x 0.04 m, 3-8 m ahead by speed); the cost is the lateral offset from the
 raceline (plus smoothness, a pull back onto the line at the horizon end, closeness to obstacles and to the last plan),
-so with a free track the path is the raceline. Raw lidar points inside the track are inflated by the car's half width +
-a margin as a teardrop (round at the point, tails narrowing along `s`: `tail_in` 0.6 m towards the car, `tail_out`
-0.3 m past it), so the path leaves and rejoins the line gradually. Points inside the car's own footprint are ignored. Wall points (within `wall_ignore` of the raceline's track
-width) are inflated too, as a circle (no tails) with a weaker proximity cost (`w_near_wall`), so a wall moved into
-the track pushes the path off it; the raceline's track width still bounds the band. With nothing getting through, the margins shrink in steps (`margin_steps` 1, 0.5, 0); still
-blocked, the path brakes to a stop before the block.
+so with a free track the path is the raceline, with its curvature and speed. Raw lidar points inside the track are
+inflated as a teardrop (round at the point, tails narrowing along `s`: `tail_in` towards the car, `tail_out` past it,
+at least speed x `tail_time_in` / `tail_time_out`), so the path leaves and rejoins the line gradually. Only a hard core
+of the car's half width + `obstacle_margin` (0.02 m) is blocked; outside it a Gaussian cost (`w_soft` 4, `soft_sigma`
+0.08 m) keeps the car's body ~13 cm from an obstacle when there is room and lets it squeeze through a gap a little wider
+than the car. Points inside the car's own footprint are ignored. Wall points (within `wall_ignore` of the raceline's
+track width) are inflated as circles with a weaker soft cost (`w_near_wall`); the raceline's track width bounds the
+band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
+the path brakes to a stop before the block. Where the path is slower than the raceline (an avoidance bend's `a_lat_max`,
+a block) it brakes towards it at `a_brake`.
 
 Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`
 (JSON), `/astar/path` (nav_msgs/Path). ff_controller follows it with `path_topic:=/behavior_strategy`.
