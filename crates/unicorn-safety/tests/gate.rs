@@ -319,3 +319,71 @@ fn sensor_timeout_is_checked_when_autodrive_needs_sensors() {
     p.auto_sensors = SensorCheck::Off;
     assert!(DriveGate::new(p).is_ok());
 }
+
+fn arbiter_gate() -> DriveGate {
+    DriveGate::new(GateParams {
+        engage: AutoEngage::Arbiter,
+        ..GateParams::real_car()
+    })
+    .unwrap()
+}
+
+#[test]
+fn arbiter_auto_passes_autodrive_without_a_joystick() {
+    let mut g = arbiter_gate();
+    sensors(&mut g, 0.0);
+    g.on_auto_cmd(0.0, 2.0, 0.1);
+    g.on_arbiter(0.0, 2);
+    let out = g.step(0.05);
+    assert_eq!(out.mode, Mode::Autonomous);
+    assert_eq!((out.speed, out.steering), (2.0, 0.1));
+}
+
+#[test]
+fn arbiter_ignores_the_joystick() {
+    let mut g = arbiter_gate();
+    sensors(&mut g, 0.0);
+    g.on_auto_cmd(0.0, 2.0, 0.0);
+    // RB held and LB (manual) held: neither engages anything while the arbiter decides
+    g.on_joy(0.0, JoySource::Pad, &[0.0, 1.0, 0.0, 0.0], &[0, 0, 0, 0, 1, 1]);
+    g.on_arbiter(0.0, 1);
+    let out = g.step(0.05);
+    assert_eq!(out.mode, Mode::Stopped);
+    assert_eq!(out.reason, Some(StopReason::ArbiterNotAuto));
+    assert_eq!((out.speed, out.steering), (0.0, 0.0));
+}
+
+#[test]
+fn arbiter_stop_manual_or_silence_stops() {
+    for mode in [0, 1, 7] {
+        let mut g = arbiter_gate();
+        sensors(&mut g, 0.0);
+        g.on_auto_cmd(0.0, 2.0, 0.0);
+        g.on_arbiter(0.0, mode);
+        assert_eq!(g.step(0.05).reason, Some(StopReason::ArbiterNotAuto), "mode {mode}");
+    }
+    let mut g = arbiter_gate();
+    sensors(&mut g, 0.0);
+    g.on_auto_cmd(0.0, 2.0, 0.0);
+    assert_eq!(g.step(0.05).reason, Some(StopReason::ArbiterLost), "no arbiter state yet");
+    g.on_arbiter(0.0, 2);
+    sensors(&mut g, 0.55);
+    g.on_auto_cmd(0.55, 2.0, 0.0);
+    assert_eq!(g.step(0.6).reason, Some(StopReason::ArbiterLost), "arbiter state older than joy_timeout");
+}
+
+#[test]
+fn arbiter_auto_still_needs_a_fresh_command_and_sensors() {
+    let mut g = arbiter_gate();
+    g.on_arbiter(1.0, 2);
+    g.on_auto_cmd(0.0, 2.0, 0.0);
+    sensors(&mut g, 1.0);
+    assert_eq!(g.step(1.0).reason, Some(StopReason::AutoCommandStale));
+    g.on_auto_cmd(1.0, 2.0, 0.0);
+    g.on_arbiter(2.0, 2);
+    assert_eq!(g.step(2.0).reason, Some(StopReason::AutoCommandStale));
+    let mut g = arbiter_gate();
+    g.on_arbiter(0.0, 2);
+    g.on_auto_cmd(0.0, 2.0, 0.0);
+    assert_eq!(g.step(0.05).reason, Some(StopReason::SensorsStale), "no localization / scan");
+}

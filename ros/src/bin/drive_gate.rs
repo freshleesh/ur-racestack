@@ -5,7 +5,7 @@ use futures::{executor::LocalPool, task::LocalSpawnExt, StreamExt};
 use r2r::ackermann_msgs::msg::AckermannDriveStamped;
 use r2r::nav_msgs::msg::Odometry;
 use r2r::sensor_msgs::msg::{Joy, LaserScan};
-use r2r::std_msgs::msg::{Bool as BoolMsg, Header, String as StringMsg};
+use r2r::std_msgs::msg::{Bool as BoolMsg, Header, Int16MultiArray, String as StringMsg};
 use r2r::{Clock, ClockType, QosProfile};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -83,8 +83,10 @@ fn build_params(y: &serde_yaml::Value) -> Result<GateParams, String> {
         }
     }
     match y.get("auto_engage").and_then(serde_yaml::Value::as_str) {
-        None => {}
+        None | Some("") => {}
         Some("hold") => p.engage = AutoEngage::Hold,
+        // nuc14 (2026-12-04): an ELRS arbiter in the VESC decides; the joystick is ignored
+        Some("arbiter") => p.engage = AutoEngage::Arbiter,
         Some("latch") if sim => p.engage = AutoEngage::Latch,
         Some("latch") => return Err("auto_engage=latch is refused unless sim=true".to_owned()),
         Some(other) => return Err(format!("unknown auto_engage '{other}'")),
@@ -115,6 +117,7 @@ fn main() -> NodeResult {
 
     let logger = node.logger().to_owned();
     r2r::log_info!(&logger, "drive_gate: {:?}, starting stopped; caps: autodrive {} m/s, gamepad {} m/s, steering {} rad; autodrive needs fresh {:?} (< {} s)", params.engage, params.max_auto_speed, params.joy_max_speed, params.max_steering, params.auto_sensors, params.sensor_timeout);
+    let params_engage = params.engage;
     let gate = Rc::new(RefCell::new(DriveGate::new(params)?));
     if y.get("use_keyboard")
         .and_then(serde_yaml::Value::as_bool)
@@ -160,6 +163,22 @@ fn main() -> NodeResult {
             while let Some(m) = sub.next().await {
                 let axes: Vec<f64> = m.axes.iter().map(|&a| f64::from(a)).collect();
                 g.borrow_mut().on_joy(now(), source, &axes, &m.buttons);
+            }
+        })?;
+    }
+
+    if params_engage == AutoEngage::Arbiter {
+        // [mode, servo, rc_steer, rc_throttle] (x1000) from vesc_driver's arbiter/state
+        let mut sub = node.subscribe::<Int16MultiArray>(
+            &topic("arbiter_topic", "/vesc/arbiter/state"),
+            QosProfile::default(),
+        )?;
+        let g = gate.clone();
+        spawner.spawn_local(async move {
+            while let Some(m) = sub.next().await {
+                if let Some(&mode) = m.data.first() {
+                    g.borrow_mut().on_arbiter(now(), i32::from(mode));
+                }
             }
         })?;
     }

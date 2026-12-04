@@ -25,7 +25,15 @@ pub enum AutoEngage {
     /// A press selects autodrive until a human press replaces it, as `simple_mux` does. Only
     /// allowed in simulation, where launch and the pitwall panel rely on it.
     Latch,
+    /// A radio arbiter inside the motor controller decides (UNICORN nuc14, 2026-12-04:
+    /// unicorn-racing/vesc-elrs-arbiter). The joystick is ignored: autodrive passes only while
+    /// the arbiter's state is fresh (`joy_timeout`) and its mode is auto. Manual driving and the
+    /// stop happen in the controller's firmware, which also drops the computer's commands then.
+    Arbiter,
 }
+
+/// Arbiter mode that lets autodrive through (`AutoEngage::Arbiter`).
+pub const ARBITER_MODE_AUTO: i32 = 2;
 
 /// Inputs that must be fresh (younger than `sensor_timeout`) for autodrive. Manual driving does
 /// not need them: the driver sees the car.
@@ -133,6 +141,10 @@ pub enum StopReason {
     BadAutoCommand,
     /// The time-to-collision stop fired.
     TimeToCollision,
+    /// `AutoEngage::Arbiter`: no arbiter state within `joy_timeout`.
+    ArbiterLost,
+    /// `AutoEngage::Arbiter`: the arbiter is not in auto mode (stop or manual).
+    ArbiterNotAuto,
     /// Autodrive (see [`SensorCheck`]) or the time-to-collision stop needs odometry or the scan,
     /// and it is missing or stale.
     SensorsStale,
@@ -184,6 +196,7 @@ pub struct DriveGate {
     auto_cmd: Option<(f64, f64, f64)>,
     scan: Option<(f64, LaserScan)>,
     odom: Option<(f64, f64)>,
+    arbiter: Option<(f64, i32)>,
 }
 
 impl DriveGate {
@@ -220,6 +233,7 @@ impl DriveGate {
             auto_cmd: None,
             scan: None,
             odom: None,
+            arbiter: None,
         })
     }
 
@@ -279,6 +293,11 @@ impl DriveGate {
         self.odom = Some((now, vx));
     }
 
+    /// Arbiter mode (0 stop, 1 manual, 2 auto), for `AutoEngage::Arbiter`.
+    pub fn on_arbiter(&mut self, now: f64, mode: i32) {
+        self.arbiter = Some((now, mode));
+    }
+
     fn fresh(&self, received: f64, now: f64, timeout: f64) -> bool {
         // A receive time ahead of `now` means the clock went backwards: not trusted.
         let age = now - received;
@@ -299,6 +318,18 @@ impl DriveGate {
 
     fn select(&self, now: f64) -> GateOutput {
         let p = &self.params;
+        if p.engage == AutoEngage::Arbiter {
+            let Some((received, mode)) = self.arbiter else {
+                return GateOutput::stopped(StopReason::ArbiterLost);
+            };
+            if !self.fresh(received, now, p.joy_timeout) {
+                return GateOutput::stopped(StopReason::ArbiterLost);
+            }
+            if mode != ARBITER_MODE_AUTO {
+                return GateOutput::stopped(StopReason::ArbiterNotAuto);
+            }
+            return self.auto_output(now);
+        }
         let Some(joy) = self.joy else {
             return GateOutput::stopped(StopReason::NotEngaged);
         };
@@ -328,11 +359,17 @@ impl DriveGate {
             }
             // The simulator has no radio to lose; `joy_alive` is not required.
             AutoEngage::Latch => self.latched_auto,
+            AutoEngage::Arbiter => unreachable!("handled above"),
         };
         if !engaged {
             return GateOutput::stopped(StopReason::NotEngaged);
         }
+        self.auto_output(now)
+    }
 
+    /// The autonomous command, if fresh and finite, within the limits.
+    fn auto_output(&self, now: f64) -> GateOutput {
+        let p = &self.params;
         let Some((received, speed, steering)) = self.auto_cmd else {
             return GateOutput::stopped(StopReason::AutoCommandStale);
         };

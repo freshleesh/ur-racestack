@@ -9,6 +9,7 @@
   <arg name="sim" default="true" description="true: simulator gate (autodrive latches); false: real car (autodrive only while the joystick button is held)"/>
   <arg name="max_auto_speed" default="10.0" description="hard cap on autodrive speed (m/s), whatever the controller asks"/>
   <arg name="joy_max_speed" default="4.0" description="gamepad full stick (m/s)"/>
+  <arg name="auto_engage" default="" description="empty = hold (real car) / latch (sim); arbiter = a radio arbiter in the VESC decides, the joystick is ignored (nuc14)"/>
   <arg name="vehicle" default="SIM" description="SIM | CAR: stack_master/config/VEHICLE/vehicle_config.yaml"/>
   <let name="share"    value="$(find-pkg-share stack_master)"/>
   <let name="maps_dir" value="$(env UR_MAPS_DIR $(var share)/maps)"/>
@@ -23,5 +24,6 @@
     <param name="max_auto_speed" value="$(var max_auto_speed)"/>
     <param name="use_estop" value="$(var use_estop)"/>
     <param name="sim" value="$(var sim)"/>
+    <param name="auto_engage" value="$(var auto_engage)"/>
   </node>
 </launch>
