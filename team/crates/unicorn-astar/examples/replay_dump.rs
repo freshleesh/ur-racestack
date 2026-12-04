@@ -61,7 +61,8 @@ fn main() {
         }
         println!("frame {n:3} s {cs:.3} d {cd:+.4} | d@1,2,3 m {:+.3} {:+.3} {:+.3} |{}", at(10), at(20), at(30), if diff.len() > 400 { &diff[..400] } else { &diff });
         if let Ok(path) = std::env::var("DUMP_PATH") {
-            if n == 0 {
+            let at_t = std::env::var("FRAME_T").ok().map(|v| v.parse::<f64>().unwrap());
+            if at_t.map_or(n == 0, |tt| (f["t"].as_f64().unwrap_or(-1.0) - tt).abs() < 0.013) {
                 let xy: Vec<String> = plan.wpnts.iter().map(|w| format!("[{:.4},{:.4},{:.4},{:.3}]", w.x_m, w.y_m, w.d_m, w.vx_mps)).collect();
                 let cor: Vec<String> = plan.corridor.iter().map(|c| format!("[{:.3},{:.3},{:.3}]", c.0, c.1, c.2)).collect();
                 std::fs::write(path, format!("{{\"path\":[{}],\"corridor\":[{}]}}", xy.join(","), cor.join(","))).unwrap();

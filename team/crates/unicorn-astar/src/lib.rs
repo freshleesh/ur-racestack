@@ -55,7 +55,9 @@ pub struct Params {
     /// The raceline's track width (`d_left`, `d_right`) widened by this much [m] for the band the path may use. The
     /// walls the lidar sees are inflated like obstacles, so the track width is only an outer limit; at its exact value
     /// it closed real openings (bag_1796388413: d_left 0.39 m where the wall is at 0.7 m, an obstacle on the line
-    /// left a 0.6 m gap, the plan was blocked from 4 m out and the car nearly stopped).
+    /// left a 0.6 m gap, the plan was blocked from 4 m out and the car nearly stopped). 1.0 m since 2026-12-05: at s 18.5
+    /// d_right is 0.27 m with the wall 0.5-1 m out; the car at -0.40 was outside the band, lost its heading at the
+    /// start and was pulled back at the largest slope (bag_1796389426). The lidar's walls are the real limit.
     pub bound_extra: f64,
     /// Lidar points closer than this to the raceline's track boundary are walls [m]: inflated like obstacles (the car's
     /// half width + margin) but as a circle without teardrop tails (a wall is a line; tails would close openings), and
@@ -137,7 +139,7 @@ impl Default for Params {
             tail_time_in: 0.4,
             tail_time_out: 0.3,
             wall_margin: 0.05,
-            bound_extra: 0.25,
+            bound_extra: 1.0,
             wall_ignore: 0.12,
             w_near_wall: 0.3,
             min_points: 2,
@@ -1120,7 +1122,7 @@ mod tests {
         let t = circle();
         let mut pl = Planner::new(Params::default());
         // across the whole band (track width + bound_extra), as the lidar sees an obstacle meeting the walls
-        let wall: Vec<(f64, f64)> = (0..=60).map(|k| (2.0, -1.3 + k as f64 * 2.6 / 60.0)).collect();
+        let wall: Vec<(f64, f64)> = (0..=100).map(|k| (2.0, -2.1 + k as f64 * 4.2 / 100.0)).collect();
         let plan = pl.plan(&t, 0.0, 0.0, 3.0, &wall);
         let b = plan.blocked_at.expect("must be blocked");
         // the teardrop's approach tail (at least 3 m/s * tail_time_in) blocks before the line itself
@@ -1287,7 +1289,7 @@ mod tests {
         let mut pl = Planner::new(Params { tail_in: 0.0, tail_out: 0.0, tail_time_in: 0.0, tail_time_out: 0.0, ..Params::default() });
         let wall = |half_gap: f64| {
             let mut pts = Vec::new();
-            for k in 0..8 {
+            for k in 0..14 {
                 let d = half_gap + 0.08 + 0.15 * k as f64;
                 pts.extend(obstacle(2.0, d));
                 pts.extend(obstacle(2.0, -d));

@@ -45,7 +45,7 @@ of the car's half width + `obstacle_margin` (0.02 m) is blocked; outside it a Ga
 0.08 m) keeps the car's body ~13 cm from an obstacle when there is room and lets it squeeze through a gap a little wider
 than the car. Points inside the car's own footprint are ignored. Wall points (within `wall_ignore` of the raceline's
 track width) are inflated as circles with a weaker soft cost (`w_near_wall`); the raceline's track width + `bound_extra`
-(0.25 m) bounds the band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
+(1.0 m: the lidar's walls are the real limit) bounds the band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
 the path brakes to a stop before the block. Where the path is slower than the raceline (an avoidance bend's `a_lat_max`,
 a block) it brakes towards it at `a_brake`.
 
