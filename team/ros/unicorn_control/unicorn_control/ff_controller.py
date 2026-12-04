@@ -85,6 +85,13 @@ class FFNode(Node):
         self.resume_since = None
         self.base, self.imu_frame = P('base_frame', 'base_link'), P('imu_frame', 'imu_link')
         line = Raceline(csv_path)
+        self.global_line = line
+        # local plan to follow instead of the raceline (2026-12-04): /behavior_strategy local_wpnts (racestack's
+        # planners, UNICORN's A* planner); '' = raceline only. Falls back to the raceline when no plan is fresh.
+        self.path_topic = P('path_topic', '')
+        self.path_timeout = P('path_timeout', 0.3)
+        self.path = None                 # (t_recv, Raceline) of the last local plan
+        self.ghint = None                # raceline index near the car (laps, resume)
         self.ctrl = FFController(
             line, L=P('wheelbase', 0.33), tau=P('tau', 0.08), zeta=P('zeta', 0.9), l_min=P('l_min', 1.0),
             g=P('g0', 1.0), steer_max_left=P('steer_max_left', 0.31), steer_max_right=P('steer_max_right', 0.31),
@@ -127,6 +134,13 @@ class FFNode(Node):
         path_pub = self.create_publisher(Path, '/ff/raceline', latched)
         path_pub.publish(self._path_msg(line))
         self.t_last = None
+        if self.path_topic:
+            try:
+                from ur_msgs.msg import BehaviorStrategy
+                self.create_subscription(BehaviorStrategy, self.path_topic, self.path_cb, 5)
+                self.get_logger().info(f'following the local plan on {self.path_topic} (raceline when none for {self.path_timeout} s)')
+            except ImportError:
+                self.get_logger().error(f'path_topic {self.path_topic}: ur_msgs not available, following the raceline')
         self.create_timer(1.0 / self.rate, self.tick)
         self.create_timer(1.0, self.publish_state)
         self.get_logger().info(
@@ -190,6 +204,14 @@ class FFNode(Node):
         w = m.angular_velocity
         self.yaw_rate = float(self.R_base_imu[2] @ [w.x, w.y, w.z])
 
+    def path_cb(self, m):
+        w = m.local_wpnts
+        if len(w) < 3:
+            return
+        line = Raceline.from_points([p.x_m for p in w], [p.y_m for p in w], [p.kappa_radpm for p in w],
+                                    [p.vx_mps for p in w])
+        self.path = (self.get_clock().now().nanoseconds * 1e-9, line)
+
     # ------------------------------------------------------------------ loop
     def stop(self, steer=None):
         msg = AckermannDriveStamped()
@@ -213,6 +235,9 @@ class FFNode(Node):
                 return self.stop()
         if not self.enabled:
             return self.stop()
+        line = self.path[1] if self.path is not None and now - self.path[0] < self.path_timeout else self.global_line
+        if line is not self.ctrl.line:
+            self.ctrl.line, self.ctrl.hint = line, None      # another line: its indices differ
         out = self.ctrl.step(x, y, yaw, self.v, dt)
         if self.off_line_stop and (abs(out['e']) > self.max_e or abs(out['e_psi']) > self.max_epsi):
             self.latched = f"e {out['e']:.2f} m, e_psi {math.degrees(out['e_psi']):.0f} deg at s {out['s']:.1f}"
@@ -224,7 +249,11 @@ class FFNode(Node):
             near_limit = abs(self.v * self.yaw_rate) > self.learn_ay_max
             self.ctrl.g = self.learner.update(now, self.v, self.yaw_rate, dt,
                                               frozen=out['saturated'] or near_limit)
-        self._lap(out['s'], now)
+        if line is self.global_line:
+            self.ghint, s_glob = out['i'], out['s']
+        else:
+            self.ghint, _, s_glob, _, _ = self.global_line.project(x, y, self.ghint)
+        self._lap(s_glob, now)
 
         msg = AckermannDriveStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -247,7 +276,7 @@ class FFNode(Node):
     def _try_resume(self, x, y, yaw, now):
         if not self.auto_resume:
             return
-        _, _, s, e, psi = self.ctrl.line.project(x, y, None)        # global search: the car may be anywhere
+        _, _, s, e, psi = self.global_line.project(x, y, None)      # global search: the car may be anywhere
         ok = (abs(e) < self.resume_e and abs(math.atan2(math.sin(yaw - psi), math.cos(yaw - psi))) < self.resume_epsi
               and abs(self.v) < 0.2)
         if not ok:
@@ -262,7 +291,7 @@ class FFNode(Node):
             self.lap_s, self.lap_t0 = None, None
 
     def _lap(self, s, now):
-        if self.lap_s is not None and s < self.lap_s - self.ctrl.line.length / 2:
+        if self.lap_s is not None and s < self.lap_s - self.global_line.length / 2:
             if self.lap_t0 is not None:
                 self.laps += 1
                 self.get_logger().info(f'lap {self.laps}: {now - self.lap_t0:.2f} s, g {self.ctrl.g:.3f}')

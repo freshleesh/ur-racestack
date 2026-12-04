@@ -103,13 +103,39 @@ slots:
           - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
       - id: ff
         name: ff_controller (UNICORN)
-        description: "unicorn-racing-2027 ff path tracker on maps/${map}/raceline/raceline.csv, speed x ${ff_speed_scale}. Needs only the pose and the IMU (no planner)."
+        description: "UNICORN ff path tracker: follows the local path on /behavior_strategy when a Planning block runs, else maps/${map}/raceline/raceline.csv; speed x ${ff_speed_scale}."
         nodes: [ff_controller]
-        launch: [ros2, run, unicorn_control, ff_controller, --ros-args, --params-file, /work/ur27/install/unicorn_control/share/unicorn_control/config/ff_controller.yaml, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv", -p, pose_topic:=/car_state/odom, -p, imu_topic:=/imu/data, -p, drive_topic:=/vesc/high_level/ackermann_cmd, -p, "speed_scale:=${ff_speed_scale}"]
+        launch: [ros2, run, unicorn_control, ff_controller, --ros-args, --params-file, /work/ur27/install/unicorn_control/share/unicorn_control/config/ff_controller.yaml, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv", -p, pose_topic:=/car_state/odom, -p, imu_topic:=/imu/data, -p, drive_topic:=/vesc/high_level/ackermann_cmd, -p, "speed_scale:=${ff_speed_scale}", -p, path_topic:=/behavior_strategy]
         grace_s: 10
         requires: [/car_state/odom, /imu/data]
         provides:
           - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
+  # Planning (2026-12-04): either block publishes /behavior_strategy (local_wpnts = the path to follow).
+  - id: planning
+    name: Planning
+    layer: planning
+    active: astar
+    description: "Local path on /behavior_strategy. racestack: state machine + spliners (overtaking, static avoidance); UNICORN: A* on the raceline's Frenet frame around raw lidar points (team/crates/unicorn-astar)."
+    variants:
+      - id: racestack
+        name: State machine + spliners (racestack)
+        description: State machine (real car, stack_master/config/CAR) and local planners (recovery, start, static and dynamic avoidance, waypoint updater).
+        nodes: [state_machine, recovery_spliner_node, start_planner, static_avoidance_planner, planner_change, waypoint_updater]
+        launch: [ros2, launch, unicorn_nodes, board_planning.launch.xml, "map:=${map}", "ot_planner:=${ot_planner}", "sim:=false", "vehicle:=CAR"]
+        requires: [/car_state/odom, /car_state/odom_frenet, /global_waypoints, /tracking/obstacles, /vesc/sensors/core]
+        provides:
+          - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 30}
+          - {topic: /state_machine, type: std_msgs/msg/String}
+      - id: astar
+        name: A* local planner (UNICORN)
+        description: "Stays on the raceline (cost = lateral offset), steps around raw lidar points inflated as a Frenet teardrop; smaller margins when nothing gets through, then a stop before the block. State on /astar/state, path on /astar/path."
+        nodes: [astar_planner]
+        launch: [ros2, run, unicorn_nodes, astar_planner]
+        grace_s: 10
+        requires: [/global_waypoints, /car_state/odom, /scan]
+        provides:
+          - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 40}
+          - {topic: /astar/state, type: std_msgs/msg/String, hz: 40}
 modules:
   - id: vesc
     name: VESC
@@ -168,16 +194,6 @@ modules:
     requires: [/tracking/obstacles]
     provides:
       - {topic: /opponent_trajectory, type: ur_msgs/msg/OpponentTrajectory}
-  - id: planning
-    name: Planning
-    layer: planning
-    description: State machine (real car, stack_master/config/CAR) and local planners (recovery, start, static and dynamic avoidance, waypoint updater).
-    nodes: [state_machine, recovery_spliner_node, start_planner, static_avoidance_planner, planner_change, waypoint_updater]
-    launch: [ros2, launch, unicorn_nodes, board_planning.launch.xml, "map:=${map}", "ot_planner:=${ot_planner}", "sim:=false", "vehicle:=CAR"]
-    requires: [/car_state/odom, /car_state/odom_frenet, /global_waypoints, /tracking/obstacles, /vesc/sensors/core]
-    provides:
-      - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 30}
-      - {topic: /state_machine, type: std_msgs/msg/String}
   - id: gate
     name: Drive gate (Rust)
     layer: control

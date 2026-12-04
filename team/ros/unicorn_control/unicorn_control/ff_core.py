@@ -29,17 +29,33 @@ def wrap(a):
 
 
 class Raceline:
-    """Closed raceline from raceline.csv (s_m,x_m,y_m,psi_rad,kappa_radpm,vx_mps,...)."""
+    """Closed raceline from raceline.csv (s_m,x_m,y_m,psi_rad,kappa_radpm,vx_mps,...), or an open path from points
+    (from_points: a local plan, e.g. /behavior_strategy local_wpnts; 2026-12-04)."""
 
-    def __init__(self, path):
+    def __init__(self, path=None):
+        if path is None:
+            return
         rows = list(csv.DictReader(open(path)))
         g = lambda k: np.array([float(r[k]) for r in rows])  # noqa: E731
-        self.x, self.y, self.kappa, self.v = g('x_m'), g('y_m'), g('kappa_radpm'), g('vx_mps')
+        self._setup(g('x_m'), g('y_m'), g('kappa_radpm'), g('vx_mps'), closed=True)
+
+    @classmethod
+    def from_points(cls, x, y, kappa, v, closed=False):
+        line = cls()
+        line._setup(np.asarray(x, float), np.asarray(y, float), np.asarray(kappa, float), np.asarray(v, float), closed)
+        return line
+
+    def _setup(self, x, y, kappa, v, closed):
+        self.x, self.y, self.kappa, self.v, self.closed = x, y, kappa, v, closed
         # gb_optimizer psi convention is north = 0; recompute the heading from the geometry instead
         nxt = np.roll(np.c_[self.x, self.y], -1, axis=0)
         d = nxt - np.c_[self.x, self.y]
+        if not closed:                                  # an open path ends at its last point
+            d[-1] = d[-2]
         self.seg = np.hypot(d[:, 0], d[:, 1])
         self.psi = np.arctan2(d[:, 1], d[:, 0])
+        if not closed:
+            self.seg[-1] = 0.0
         self.s = np.r_[0.0, np.cumsum(self.seg[:-1])]
         self.length = float(self.s[-1] + self.seg[-1])
         self.n = len(self.x)
@@ -49,8 +65,12 @@ class Raceline:
         Returns (i, t, s, e, psi_path): segment i, fraction t, arc length s, signed lateral error."""
         if hint is None:
             idx = np.arange(self.n)
-        else:
+        elif self.closed:
             idx = (hint + np.arange(-window // 4, window)) % self.n
+        else:
+            idx = np.arange(max(hint - window // 4, 0), min(hint + window, self.n))
+        if not self.closed:
+            idx = idx[idx < self.n - 1]                 # segments i -> i+1 only
         px, py = self.x[idx], self.y[idx]
         j = (idx + 1) % self.n
         dx, dy = self.x[j] - px, self.y[j] - py
@@ -62,12 +82,19 @@ class Raceline:
         i, tt = int(idx[k]), float(t[k])
         psi = float(self.psi[i])
         e = -math.sin(psi) * (x - qx[k]) + math.cos(psi) * (y - qy[k])
-        s = (self.s[i] + tt * self.seg[i]) % self.length
+        s = self.s[i] + tt * self.seg[i]
+        if self.closed:
+            s %= self.length
         return i, tt, s, e, psi
 
     def at(self, s, arr):
-        s = s % self.length
-        i = int(np.searchsorted(self.s, s, side='right') - 1)
+        if self.closed:
+            s = s % self.length
+        else:
+            s = min(max(s, 0.0), self.length)           # beyond the end of an open path: its last point
+        i = min(int(np.searchsorted(self.s, s, side='right') - 1), self.n - 1)
+        if not self.closed and i >= self.n - 1:
+            return float(arr[-1])
         j = (i + 1) % self.n
         t = (s - self.s[i]) / max(self.seg[i], 1e-9)
         return float(arr[i] + t * (arr[j] - arr[i]))
@@ -186,7 +213,8 @@ class FFController:
         step = self.steer_rate * dt
         self.delta += min(max(d_lim - self.delta, -step), step)
         v_plan = self.line.at(s + max(vv, self.v_min_cmd) * self.speed_preview, self.line.v)
-        v_tgt = min(max(self.speed_scale * v_plan, self.v_min_cmd), self.v_max)
+        # a plan that stops (e.g. the A* planner blocked) is followed to a stop: no v_min_cmd floor then
+        v_tgt = 0.0 if v_plan < 0.05 else min(max(self.speed_scale * v_plan, self.v_min_cmd), self.v_max)
         dv = v_tgt - self.v_cmd
         self.v_cmd += min(max(dv, -self.decel * dt), self.accel * dt)
         return {'delta': self.delta, 'delta_raw': d_raw, 'v_cmd': self.v_cmd, 'v_tgt': v_tgt, 'e': e,

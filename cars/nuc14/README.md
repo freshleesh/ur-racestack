@@ -21,7 +21,8 @@ care which one runs.
 | Slot | Stock (racestack) | Ours (unicorn-racing-2027) | Output |
 |---|---|---|---|
 | Localization | 2D SLAM (`slam_node`) | locest (curve map + lidar-odometry submap) | `/car_state/odom`, TF `map -> base_link`, `/map` |
-| Controller | L1 (`controller_manager`, follows `/behavior_strategy`) | ff_controller (follows the map's raceline) | `/vesc/high_level/ackermann_cmd` |
+| Controller | L1 (`controller_manager`, follows `/behavior_strategy`) | ff_controller (follows `/behavior_strategy` when a planner runs, else the raceline) | `/vesc/high_level/ackermann_cmd` |
+| Planning | state machine + spliners | A* local planner ([team/README.md](../../team/README.md)) | `/behavior_strategy` |
 
 Our blocks are `team/ros/` of this repository ([team/README.md](../../team/README.md)); `cars/nuc14/build_ours.sh`
 builds them (and `overlay/`) once after a pull, and `ur_pit.sh` sources the result.
