@@ -20,7 +20,7 @@
 
 <p align="center"><b>English</b> · <a href="README.ko.md">한국어</a></p>
 
-<p align="center"><sub><b>ur-racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
+<p align="center"><sub><b>ur-racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim-isaac">sim-isaac</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
   <img src="docs/img/race.gif" alt="racestack overtaking on the built-in simulator, seen in UR Pitwall" width="100%">
@@ -149,7 +149,7 @@ Results are printed on screen and written to `scenario.json` (`lap_times_s`, top
 `docker/run.sh` mounts this repository as `/work/unicorn-rs` in the container, so give result paths as `/work/...`.
 
 To watch in RViz or UR Pitwall: `ros/view_race.sh --help`.
-To run on the Isaac Sim simulator: part 2 of the TUTORIAL in [`unicorn-racing/sim`](https://github.com/unicorn-racing/sim).
+To run on the Isaac Sim simulator: part 2 of the TUTORIAL in [`unicorn-racing/sim-isaac`](https://github.com/unicorn-racing/sim-isaac).
 
 ### On a car, with ur-pit
 

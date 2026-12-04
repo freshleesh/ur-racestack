@@ -20,7 +20,7 @@
 
 <p align="center"><a href="README.md">English</a> · <b>한국어</b></p>
 
-<p align="center"><sub><b>ur-racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim">sim</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
+<p align="center"><sub><b>ur-racestack</b> · <a href="https://github.com/unicorn-racing/ur-pit">ur-pit</a> · <a href="https://github.com/unicorn-racing/lidar2d-slam">lidar2d-slam</a> · <a href="https://github.com/unicorn-racing/sim-isaac">sim-isaac</a> · <a href="https://github.com/unicorn-racing/sim-assets">sim-assets</a> · <a href="https://github.com/unicorn-racing/sim2real">sim2real</a> · <a href="https://github.com/unicorn-racing/docs">docs</a></sub></p>
 
 <p align="center">
   <img src="docs/img/race.gif" alt="racestack overtaking on the built-in simulator, seen in UR Pitwall" width="100%">
@@ -147,7 +147,7 @@ docker/run.sh python3 ros/run_scenario.py --duration 60 --out /work/unicorn-rs/s
 `docker/run.sh`는 이 저장소를 컨테이너의 `/work/unicorn-rs`에 붙이므로, 결과 경로는 `/work/...`로 준다.
 
 RViz나 UR Pitwall로 보기: `ros/view_race.sh --help`.
-Isaac Sim 시뮬레이터 위에서 돌리기: [`unicorn-racing/sim`](https://github.com/unicorn-racing/sim)의 TUTORIAL 2부.
+Isaac Sim 시뮬레이터 위에서 돌리기: [`unicorn-racing/sim-isaac`](https://github.com/unicorn-racing/sim-isaac)의 TUTORIAL 2부.
 
 ### 실차에서, ur-pit과 함께
 
