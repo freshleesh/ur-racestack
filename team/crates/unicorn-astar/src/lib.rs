@@ -569,6 +569,12 @@ impl Planner {
             }
             // narrowed to the comfortable cells (soft cost below near_tight): the run nearest the A* cell
             let calm = |jj: usize| near[idx(i, jj)] < p.near_tight;
+            // the run the last plan went through, if it is in this free run: two runs of about equal cost (an A* cell
+            // that flips with scan noise) swung a standing car's path by 8 cm at every plan (astarbug, 2026-12-05)
+            let jt = prev_d[i]
+                .map(|pd| ((pd - d_lo) / p.dd).round())
+                .filter(|&c| c >= a as f64 && c <= b as f64)
+                .map_or(j, |c| c as usize);
             let mut pick: Option<(usize, usize, usize)> = None; // (distance to j, first, last)
             let mut jj = a;
             while jj <= b {
@@ -577,7 +583,7 @@ impl Planner {
                     while jj < b && calm(jj + 1) {
                         jj += 1;
                     }
-                    let dist = if j < st { st - j } else if j > jj { j - jj } else { 0 };
+                    let dist = if jt < st { st - jt } else if jt > jj { jt - jj } else { 0 };
                     if pick.map_or(true, |(bd, _, _)| dist < bd) {
                         pick = Some((dist, st, jj));
                     }
@@ -778,13 +784,13 @@ fn smooth_in_corridor(raw: &[f64], lo: &[f64], hi: &[f64], prev: &[Option<f64>],
             let mut b = vec![0.0; m];
             for (r, &i) in free.iter().enumerate() {
                 b[r] = -g[i];
-                for j in 0..n {
+                for j in i.saturating_sub(BW)..(i + BW + 1).min(n) {
                     if state[j] != 0 {
                         b[r] -= h[i * n + j] * x[j];
                     }
                 }
-                for (c, &j) in free.iter().enumerate() {
-                    a[r * m + c] = h[i * n + j];
+                for c in r.saturating_sub(BW)..(r + BW + 1).min(m) {
+                    a[r * m + c] = h[i * n + free[c]];
                 }
             }
             if !cholesky_solve(&mut a, &mut b, m) {
@@ -808,7 +814,7 @@ fn smooth_in_corridor(raw: &[f64], lo: &[f64], hi: &[f64], prev: &[Option<f64>],
         let pull = (0..n)
             .filter(|&i| state[i] != 0 && !pinned(i))
             .map(|i| {
-                let gi = g[i] + (0..n).map(|j| h[i * n + j] * x[j]).sum::<f64>();
+                let gi = g[i] + (i.saturating_sub(BW)..(i + BW + 1).min(n)).map(|j| h[i * n + j] * x[j]).sum::<f64>();
                 (i, if state[i] < 0 { -gi } else { gi })
             })
             .filter(|&(_, v)| v > 1e-9)
@@ -821,11 +827,15 @@ fn smooth_in_corridor(raw: &[f64], lo: &[f64], hi: &[f64], prev: &[Option<f64>],
     clamp(&x)
 }
 
-/// Solves `A x = b` in place for a symmetric positive definite `A` (m x m, row major); false if it is not.
+/// Half bandwidth of the smoothing Hessian (the jerk term couples four neighbours); a submatrix of it keeps it.
+const BW: usize = 3;
+
+/// Solves `A x = b` in place for a symmetric positive definite banded `A` (half bandwidth `BW`, m x m, row major);
+/// false if it is not positive definite. O(m BW^2) (the dense version took ~10 ms per plan with many active bounds).
 fn cholesky_solve(a: &mut [f64], b: &mut [f64], m: usize) -> bool {
     for j in 0..m {
         let mut d = a[j * m + j];
-        for k in 0..j {
+        for k in j.saturating_sub(BW)..j {
             d -= a[j * m + k] * a[j * m + k];
         }
         if d <= 1e-14 {
@@ -833,9 +843,9 @@ fn cholesky_solve(a: &mut [f64], b: &mut [f64], m: usize) -> bool {
         }
         let d = d.sqrt();
         a[j * m + j] = d;
-        for i in j + 1..m {
+        for i in j + 1..(j + BW + 1).min(m) {
             let mut v = a[i * m + j];
-            for k in 0..j {
+            for k in i.saturating_sub(BW)..j {
                 v -= a[i * m + k] * a[j * m + k];
             }
             a[i * m + j] = v / d;
@@ -843,14 +853,14 @@ fn cholesky_solve(a: &mut [f64], b: &mut [f64], m: usize) -> bool {
     }
     for i in 0..m {
         let mut v = b[i];
-        for k in 0..i {
+        for k in i.saturating_sub(BW)..i {
             v -= a[i * m + k] * b[k];
         }
         b[i] = v / a[i * m + i];
     }
     for i in (0..m).rev() {
         let mut v = b[i];
-        for k in i + 1..m {
+        for k in i + 1..(i + BW + 1).min(m) {
             v -= a[k * m + i] * b[k];
         }
         b[i] = v / a[i * m + i];
