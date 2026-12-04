@@ -1173,6 +1173,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unicorn-astar"
+version = "0.1.0"
+dependencies = [
+ "unicorn-core",
+]
+
+[[package]]
 name = "unicorn-control"
 version = "0.1.0"
 dependencies = [
@@ -1228,6 +1235,7 @@ dependencies = [
  "r2r",
  "serde_json",
  "serde_yaml",
+ "unicorn-astar",
  "unicorn-control",
  "unicorn-core",
  "unicorn-globalplan",

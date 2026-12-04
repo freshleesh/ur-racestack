@@ -1,0 +1,194 @@
+//! UNICORN Racing's A* local planner (team/crates/unicorn-astar) as a racestack planning block (nuc14, 2026-12-04).
+//!
+//! In : `/global_waypoints` (raceline with track width and speed), `/car_state/odom` (pose, speed), `/scan` (raw lidar,
+//!      placed in the map with TF `map -> <scan frame>` at the scan's own time), TF.
+//! Out: `/behavior_strategy` (BehaviorStrategy, `local_wpnts` = the plan from the car on, state `ASTAR` or
+//!      `ASTAR_BLOCKED`), the topic racestack's state machine publishes, so its controllers and ff follow it; ur-pit
+//!      draws it as the local path. `/astar/state` (String JSON: offset, blocked, points, timing) and `/astar/path` (nav_msgs/Path, z = planned speed)
+//!      for monitoring.
+//! Plans once per scan. Parameters: the fields of `unicorn_astar::Params` (same names), `scan_range_max`, topics.
+
+use futures::executor::LocalPool;
+use r2r::geometry_msgs::msg::{Pose, PoseStamped};
+use r2r::nav_msgs::msg::{Odometry, Path};
+use r2r::sensor_msgs::msg::LaserScan;
+use r2r::std_msgs::msg::String as StringMsg;
+use r2r::tf2_msgs::msg::TFMessage;
+use r2r::ur_msgs::msg::{BehaviorStrategy, WpntArray};
+use r2r::{Clock, ClockType, QosProfile};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::time::Instant;
+use unicorn_astar::{Params, Planner, Track};
+use unicorn_core::msgs::BehaviorStrategy as CoreStrategy;
+use unicorn_nodes::node_util::{f64_or, i64_or, now, on_msg, str_or};
+use unicorn_nodes::{convert, params_to_yaml, sensor_qos, spin, tf, yaw_from_quat, NodeResult};
+
+struct State {
+    track: Option<Track>,
+    n_wpnts: usize,
+    car: Option<(f64, f64, f64, f64)>, // x, y, yaw, speed
+    seed_s: Option<f64>,
+    tf: tf::Buffer,
+    planner: Planner,
+}
+
+fn main() -> NodeResult {
+    let ctx = r2r::Context::create()?;
+    let mut node = r2r::Node::create(ctx, "astar_planner", "")?;
+    let y = params_to_yaml(&node);
+    let d = Params::default();
+    let params = Params {
+        ds: f64_or(&y, "ds", d.ds),
+        dd: f64_or(&y, "dd", d.dd),
+        horizon_min: f64_or(&y, "horizon_min", d.horizon_min),
+        horizon_max: f64_or(&y, "horizon_max", d.horizon_max),
+        horizon_time: f64_or(&y, "horizon_time", d.horizon_time),
+        half_width: f64_or(&y, "half_width", d.half_width),
+        obstacle_margin: f64_or(&y, "obstacle_margin", d.obstacle_margin),
+        tail_in: f64_or(&y, "tail_in", d.tail_in),
+        tail_out: f64_or(&y, "tail_out", d.tail_out),
+        wall_margin: f64_or(&y, "wall_margin", d.wall_margin),
+        wall_ignore: f64_or(&y, "wall_ignore", d.wall_ignore),
+        min_points: i64_or(&y, "min_points", d.min_points as i64).max(1) as usize,
+        max_lateral_slope: f64_or(&y, "max_lateral_slope", d.max_lateral_slope),
+        w_offset: f64_or(&y, "w_offset", d.w_offset),
+        w_terminal: f64_or(&y, "w_terminal", d.w_terminal),
+        w_lateral: f64_or(&y, "w_lateral", d.w_lateral),
+        w_near: f64_or(&y, "w_near", d.w_near),
+        near_band: f64_or(&y, "near_band", d.near_band),
+        w_prev: f64_or(&y, "w_prev", d.w_prev),
+        smooth_window: i64_or(&y, "smooth_window", d.smooth_window as i64).max(1) as usize,
+        a_lat_max: f64_or(&y, "a_lat_max", d.a_lat_max),
+        a_brake: f64_or(&y, "a_brake", d.a_brake),
+        stop_margin: f64_or(&y, "stop_margin", d.stop_margin),
+        behind: f64_or(&y, "behind", d.behind),
+        front: f64_or(&y, "front", d.front),
+        // "1,0.5,0": the margin factors tried in turn when no path gets through
+        margin_steps: {
+            let v: Vec<f64> = str_or(&y, "margin_steps", "").split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            if v.is_empty() { d.margin_steps.clone() } else { v }
+        },
+    };
+    let range_max = f64_or(&y, "scan_range_max", 8.0);
+    let (odom_t, scan_t, wp_t, out_t) = (
+        str_or(&y, "odom_topic", "/car_state/odom"),
+        str_or(&y, "scan_topic", "/scan"),
+        str_or(&y, "waypoints_topic", "/global_waypoints"),
+        str_or(&y, "out_topic", "/behavior_strategy"),
+    );
+    let logger = node.logger().to_owned();
+    r2r::log_info!(&logger, "astar_planner: {wp_t} + {odom_t} + {scan_t} -> {out_t}; {params:?}");
+
+    let state = Rc::new(RefCell::new(State {
+        track: None,
+        n_wpnts: 0,
+        car: None,
+        seed_s: None,
+        tf: tf::Buffer::default(),
+        planner: Planner::new(params),
+    }));
+    let out = node.create_publisher::<BehaviorStrategy>(&out_t, QosProfile::default().keep_last(1))?;
+    let mon = node.create_publisher::<StringMsg>("/astar/state", QosProfile::default())?;
+    let path_pub = node.create_publisher::<Path>("/astar/path", QosProfile::default().keep_last(1))?;
+    let clock = Rc::new(RefCell::new(Clock::create(ClockType::RosTime)?));
+    let pool = LocalPool::new();
+    let spawner = pool.spawner();
+
+    let (s, lg) = (state.clone(), logger.clone());
+    on_msg::<WpntArray, _>(&mut node, &spawner, &wp_t, QosProfile::default(), move |m| {   // the track module republishes at 0.5 Hz, volatile
+        let mut st = s.borrow_mut();
+        if m.wpnts.len() == st.n_wpnts && st.track.is_some() {
+            return; // republished, unchanged
+        }
+        match Track::new(&convert::wpnts_from(&m.wpnts)) {
+            Ok(t) => {
+                r2r::log_info!(&lg, "raceline: {} points, {:.1} m", m.wpnts.len(), t.length());
+                st.n_wpnts = m.wpnts.len();
+                st.track = Some(t);
+                st.seed_s = None;
+            }
+            Err(e) => r2r::log_error!(&lg, "raceline refused: {e}"),
+        }
+    })?;
+    let s = state.clone();
+    on_msg::<Odometry, _>(&mut node, &spawner, &odom_t, sensor_qos(), move |m| {
+        let p = &m.pose.pose;
+        s.borrow_mut().car = Some((p.position.x, p.position.y, yaw_from_quat(&p.orientation), m.twist.twist.linear.x));
+    })?;
+    let s = state.clone();
+    on_msg::<TFMessage, _>(&mut node, &spawner, "/tf", tf::dynamic_qos(), move |m| s.borrow_mut().tf.add(&m.transforms, false))?;
+    let s = state.clone();
+    on_msg::<TFMessage, _>(&mut node, &spawner, "/tf_static", tf::static_qos(), move |m| s.borrow_mut().tf.add(&m.transforms, true))?;
+
+    let (s, c, lg) = (state.clone(), clock.clone(), logger.clone());
+    let mut n_plans: u64 = 0;
+    on_msg::<LaserScan, _>(&mut node, &spawner, &scan_t, sensor_qos(), move |m| {
+        let t0 = Instant::now();
+        let mut st = s.borrow_mut();
+        let st = &mut *st;
+        let (Some(track), Some((cx, cy, _, v))) = (st.track.as_ref(), st.car) else { return };
+        // the laser in the map at mid-scan (the latest TF if that time is not buffered yet)
+        let t_scan = convert::stamp_secs(&m.header.stamp) + 0.5 * f64::from(m.scan_time.max(0.0));
+        let Some(lp) = st.tf.lookup("map", &m.header.frame_id, Some(t_scan)).or_else(|| st.tf.lookup("map", &m.header.frame_id, None)) else {
+            return;
+        };
+        let (car_s, car_d) = match st.seed_s {
+            Some(seed) => track.frenet_seeded(cx, cy, seed),
+            None => track.frenet(cx, cy),
+        };
+        st.seed_s = Some(car_s);
+        let (sn, cs) = lp[2].sin_cos();
+        let rmax = f64::from(m.range_max).min(range_max);
+        let mut pts = Vec::with_capacity(m.ranges.len() / 2);
+        for (k, &r) in m.ranges.iter().enumerate() {
+            let r = f64::from(r);
+            if !(r.is_finite() && r > f64::from(m.range_min).max(0.05) && r < rmax) {
+                continue;
+            }
+            let a = f64::from(m.angle_min) + k as f64 * f64::from(m.angle_increment);
+            let (bx, by) = (r * a.cos(), r * a.sin());
+            let (x, y) = (lp[0] + cs * bx - sn * by, lp[1] + sn * bx + cs * by);
+            // nearest raceline point over the whole line: seeding with the previous beam fails where the scan jumps to
+            // another wall, and the seeded projection then puts far walls onto the raceline (phantom obstacles)
+            pts.push(track.frenet(x, y));
+        }
+        let plan = st.planner.plan(track, car_s, car_d, v, &pts);
+        let (t_now, _) = now(&mut c.borrow_mut());
+        let strategy = CoreStrategy {
+            local_wpnts: plan.wpnts.clone(),
+            need_vel_planner: false,
+            state: if plan.blocked_at.is_some() { "ASTAR_BLOCKED".into() } else { "ASTAR".into() },
+            ..Default::default()
+        };
+        let _ = out.publish(&convert::behavior_to(&strategy, t_now));
+        let mut path = Path::default();
+        path.header.frame_id = "map".into();
+        path.header.stamp = convert::stamp_of(t_now);
+        path.poses = plan.wpnts.iter().map(|w| PoseStamped {
+            header: path.header.clone(),
+            pose: Pose {
+                position: r2r::geometry_msgs::msg::Point { x: w.x_m, y: w.y_m, z: w.vx_mps },   // z = planned speed
+                orientation: unicorn_nodes::quat_from_yaw(w.psi_rad),
+            },
+        }).collect();
+        let _ = path_pub.publish(&path);
+        let ms = t0.elapsed().as_secs_f64() * 1e3;
+        let _ = mon.publish(&StringMsg {
+            data: format!(
+                "{{\"s\":{car_s:.2},\"d\":{car_d:.3},\"v\":{v:.2},\"points\":{},\"blocked_cells\":{},\"max_offset\":{:.3},\"blocked_at\":{},\"expanded\":{},\"margin\":{:.2},\"ms\":{ms:.2}}}",
+                pts.len(),
+                plan.blocked_cells,
+                plan.max_offset,
+                plan.blocked_at.map_or("null".to_string(), |b| format!("{b:.2}")),
+                plan.expanded,
+                plan.margin_scale
+            ),
+        });
+        n_plans += 1;
+        if n_plans % 400 == 1 {
+            r2r::log_info!(&lg, "plan {n_plans}: {} points, offset {:.2} m, {ms:.1} ms", pts.len(), plan.max_offset);
+        }
+    })?;
+    spin(node, pool)
+}

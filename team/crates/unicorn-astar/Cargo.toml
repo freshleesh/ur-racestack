@@ -1,0 +1,12 @@
+[package]
+name = "unicorn-astar"
+description = "UNICORN Racing: A* local planner on the raceline's Frenet frame (stays on the raceline, steps around lidar points)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-core = { path = "../../../crates/unicorn-core" }
+
+[dev-dependencies]
+serde_json.workspace = true

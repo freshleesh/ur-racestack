@@ -1,0 +1,690 @@
+//! A* local planner on the raceline's Frenet frame (UNICORN Racing, nuc14, 2026-12-04).
+//!
+//! The search runs on a grid ahead of the car: `u` along the raceline (0 = the car, step `ds`) and `d` across it (step
+//! `dd`, positive to the left). Every step moves one cell forward in `u` and at most `max_lateral_slope * ds` sideways.
+//! The cost is not the distance to a goal: it is the lateral offset from the raceline (plus smoothness, distance to
+//! obstacles and to the previous plan), so with nothing in the way the best path is the raceline itself (`d = 0`).
+//! Lidar points inside the track are inflated by the car's half width plus a margin, as a teardrop in the Frenet frame:
+//! symmetric across the raceline, a round head at the point and tails along `s` that narrow to nothing (`tail_in`
+//! towards the car, `tail_out` past the point), so the path leaves and rejoins the raceline gradually, like a raceline
+//! around the obstacle (2026-12-04, the user's idea); the blocked cells are those inside the drop;
+//! the walls are kept out by the track width of the raceline (`d_left`, `d_right`). The goal is any cell of the last
+//! column. When no path gets through, the plan follows the best partial path and brakes to stop before the block.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+use unicorn_core::frenet::FrenetConverter;
+use unicorn_core::wpnt::Wpnt;
+
+#[derive(Debug, Clone)]
+pub struct Params {
+    /// Grid step along the raceline [m].
+    pub ds: f64,
+    /// Grid step across the raceline [m].
+    pub dd: f64,
+    /// Look-ahead: `clamp(speed * horizon_time, horizon_min, horizon_max)` [m].
+    pub horizon_min: f64,
+    pub horizon_max: f64,
+    pub horizon_time: f64,
+    /// Half of the car's width [m]; obstacles are inflated by `half_width + obstacle_margin`.
+    pub half_width: f64,
+    pub obstacle_margin: f64,
+    /// Teardrop tails of the inflation along `s` [m]: towards the car (approach) and past the point (exit).
+    /// 0 and 0 = a circle.
+    pub tail_in: f64,
+    pub tail_out: f64,
+    /// Kept between the car's side and the track boundary [m].
+    pub wall_margin: f64,
+    /// Lidar points closer than this to the track boundary are the walls, not obstacles [m].
+    pub wall_ignore: f64,
+    /// An inflated cell is blocked only when at least this many points cover it (drops single noisy returns).
+    pub min_points: usize,
+    /// Largest lateral change per metre along the raceline (|dd/ds|).
+    pub max_lateral_slope: f64,
+    /// Cost per metre of lateral offset per metre travelled.
+    pub w_offset: f64,
+    /// Cost per metre of lateral offset at the end of the horizon (pulls the path back onto the raceline).
+    pub w_terminal: f64,
+    /// Cost of lateral motion: `w_lateral * (delta d)^2 / ds`.
+    pub w_lateral: f64,
+    /// Extra cost close to obstacles: `w_near` per metre travelled at the inflated edge, falling to 0 at `near_band`.
+    pub w_near: f64,
+    pub near_band: f64,
+    /// Cost per metre of offset from the previous plan per metre travelled (keeps the side once chosen).
+    pub w_prev: f64,
+    /// Moving-average window on `d` (cells) before the path is sent.
+    pub smooth_window: usize,
+    /// Speed limits of the local path: lateral acceleration and braking [m/s^2].
+    pub a_lat_max: f64,
+    pub a_brake: f64,
+    /// Stop this far before a blocked column [m].
+    pub stop_margin: f64,
+    /// Lidar points behind the car that still count [m] (the car's own length).
+    pub behind: f64,
+    /// The car's footprint ahead of base_link [m]: lidar points inside it (`-behind .. front`, within the half width
+    /// of the car's own d) are the car itself or noise, never obstacles.
+    pub front: f64,
+    /// When no path gets through, search again with `obstacle_margin` and `wall_margin` scaled by these factors in
+    /// turn (the car's half width is never reduced). The first factor should be 1.
+    pub margin_steps: Vec<f64>,
+}
+
+impl Default for Params {
+    fn default() -> Self {
+        Self {
+            ds: 0.10,
+            dd: 0.04,
+            horizon_min: 3.0,
+            horizon_max: 8.0,
+            horizon_time: 1.0,
+            half_width: 0.15,
+            obstacle_margin: 0.08,
+            tail_in: 0.6,
+            tail_out: 0.3,
+            wall_margin: 0.05,
+            wall_ignore: 0.12,
+            min_points: 2,
+            max_lateral_slope: 0.6,
+            w_offset: 3.0,
+            w_terminal: 2.0,
+            w_lateral: 2.0,
+            w_near: 1.0,
+            near_band: 0.15,
+            w_prev: 0.3,
+            smooth_window: 5,
+            a_lat_max: 4.0,
+            a_brake: 3.0,
+            stop_margin: 0.3,
+            behind: 0.3,
+            front: 0.45,
+            margin_steps: vec![1.0, 0.5, 0.0],
+        }
+    }
+}
+
+/// The raceline with its track width and speed, and Frenet conversion on it.
+pub struct Track {
+    conv: FrenetConverter,
+    s: Vec<f64>,
+    wp: Vec<Wpnt>,
+    length: f64,
+}
+
+impl Track {
+    pub fn new(wpnts: &[Wpnt]) -> Result<Self, String> {
+        if wpnts.len() < 3 {
+            return Err(format!("raceline with {} points", wpnts.len()));
+        }
+        let x: Vec<f64> = wpnts.iter().map(|w| w.x_m).collect();
+        let y: Vec<f64> = wpnts.iter().map(|w| w.y_m).collect();
+        let psi: Vec<f64> = wpnts.iter().map(|w| w.psi_rad).collect();
+        let conv = FrenetConverter::new(&x, &y, Some(&psi)).map_err(|e| format!("{e:?}"))?;
+        let mut s = vec![0.0];
+        for i in 1..wpnts.len() {
+            s.push(s[i - 1] + (x[i] - x[i - 1]).hypot(y[i] - y[i - 1]));
+        }
+        Ok(Self { length: conv.length(), conv, s, wp: wpnts.to_vec() })
+    }
+
+    pub fn length(&self) -> f64 {
+        self.length
+    }
+
+    pub fn wrap(&self, s: f64) -> f64 {
+        s.rem_euclid(self.length)
+    }
+
+    /// `s - from`, wrapped into `[-length/2, length/2)`.
+    pub fn ahead(&self, s: f64, from: f64) -> f64 {
+        (s - from + 0.5 * self.length).rem_euclid(self.length) - 0.5 * self.length
+    }
+
+    /// `(d_left, d_right, vx)` of the raceline at `s`, interpolated.
+    pub fn at(&self, s: f64) -> (f64, f64, f64) {
+        let s = self.wrap(s);
+        let i = match self.s.binary_search_by(|v| v.partial_cmp(&s).unwrap_or(Ordering::Less)) {
+            Ok(i) => i,
+            Err(i) => i.saturating_sub(1),
+        }
+        .min(self.wp.len() - 2);
+        let f = ((s - self.s[i]) / (self.s[i + 1] - self.s[i]).max(1e-9)).clamp(0.0, 1.0);
+        let (a, b) = (&self.wp[i], &self.wp[i + 1]);
+        (
+            a.d_left + f * (b.d_left - a.d_left),
+            a.d_right + f * (b.d_right - a.d_right),
+            a.vx_mps + f * (b.vx_mps - a.vx_mps),
+        )
+    }
+
+    pub fn frenet(&self, x: f64, y: f64) -> (f64, f64) {
+        self.conv.get_frenet(x, y)
+    }
+
+    pub fn frenet_seeded(&self, x: f64, y: f64, seed_s: f64) -> (f64, f64) {
+        self.conv.get_frenet_seeded(x, y, self.wrap(seed_s))
+    }
+
+    pub fn cartesian(&self, s: f64, d: f64) -> (f64, f64) {
+        self.conv.get_cartesian(self.wrap(s), d)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Plan {
+    /// The local path from the car on, as racestack waypoints (`s_m` along the raceline, `d_m` its offset).
+    pub wpnts: Vec<Wpnt>,
+    /// Distance ahead of the car [m] of the first column no path gets through, if any.
+    pub blocked_at: Option<f64>,
+    /// Largest |d| of the path [m].
+    pub max_offset: f64,
+    /// Cells blocked by obstacles, and A* nodes expanded over all tries (for monitoring).
+    pub blocked_cells: usize,
+    pub expanded: usize,
+    /// The margin factor of `margin_steps` the plan was found with (1 = full margins).
+    pub margin_scale: f64,
+}
+
+#[derive(Copy, Clone, PartialEq)]
+struct Open {
+    f: f64,
+    g: f64,
+    i: usize,
+    j: usize,
+}
+
+impl Eq for Open {}
+
+impl Ord for Open {
+    fn cmp(&self, o: &Self) -> Ordering {
+        // BinaryHeap is a max-heap: the smallest f first, ties to the deeper column
+        o.f.partial_cmp(&self.f).unwrap_or(Ordering::Equal).then(self.i.cmp(&o.i))
+    }
+}
+
+impl PartialOrd for Open {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+pub struct Planner {
+    pub params: Params,
+    /// The last plan as `(s, d)`, for `w_prev`.
+    prev: Vec<(f64, f64)>,
+}
+
+impl Planner {
+    pub fn new(params: Params) -> Self {
+        Self { params, prev: Vec::new() }
+    }
+
+    /// Plans from the car at `(car_s, car_d)` with speed `v`; `points` are lidar points as `(s, d)`.
+    pub fn plan(&mut self, track: &Track, car_s: f64, car_d: f64, v: f64, points: &[(f64, f64)]) -> Plan {
+        let steps = if self.params.margin_steps.is_empty() { vec![1.0] } else { self.params.margin_steps.clone() };
+        let mut expanded = 0;
+        let mut last = None;
+        for &k in &steps {
+            let mut p = self.params.clone();
+            p.obstacle_margin *= k;
+            p.wall_margin *= k;
+            let (mut plan, prev) = self.plan_once(&p, track, car_s, car_d, v, points);
+            expanded += plan.expanded;
+            plan.expanded = expanded;
+            plan.margin_scale = k;
+            let through = plan.blocked_at.is_none();
+            last = Some((plan, prev));
+            if through {
+                break;
+            }
+        }
+        let (plan, prev) = last.expect("at least one step");
+        self.prev = prev;
+        plan
+    }
+
+    /// One search with the margins of `p`; returns the plan and its `(s, d)` for `w_prev`.
+    fn plan_once(&self, p: &Params, track: &Track, car_s: f64, car_d: f64, v: f64, points: &[(f64, f64)]) -> (Plan, Vec<(f64, f64)>) {
+        let p = p.clone();
+        let horizon = (v.abs() * p.horizon_time).clamp(p.horizon_min, p.horizon_max);
+        let ns = (horizon / p.ds).ceil() as usize + 1; // columns 0 ..= ns-1, column 0 = the car
+        // lateral bounds of the car's centre in each column, and the grid rows covering all of them
+        // a car outside the bounds (off the line, or a narrow raceline track width) may come back in at the largest
+        // lateral slope instead of being blocked at once
+        let slope = p.max_lateral_slope;
+        let bounds: Vec<(f64, f64)> = (0..ns)
+            .map(|i| {
+                let (dl, dr, _) = track.at(car_s + i as f64 * p.ds);
+                let (lo, hi) = (-(dr - p.half_width - p.wall_margin), dl - p.half_width - p.wall_margin);
+                let back = slope * i as f64 * p.ds;
+                // the raceline itself is always allowed: it was optimised with its own safety width, so the
+                // half width + wall margin must not push the path off it at an apex (2026-12-04, rec_1202_2102)
+                (lo.min(0.0).min(car_d + back), hi.max(0.0).max(car_d - back))
+            })
+            .collect();
+        let d_lo = bounds.iter().map(|b| b.0).fold(f64::INFINITY, f64::min).min(car_d);
+        let d_hi = bounds.iter().map(|b| b.1).fold(f64::NEG_INFINITY, f64::max).max(car_d);
+        let nd = ((d_hi - d_lo) / p.dd).floor() as usize + 1;
+        let d_of = |j: usize| d_lo + j as f64 * p.dd;
+        let idx = |i: usize, j: usize| i * nd + j;
+
+        // obstacle coverage: points inside the track (not the walls), inflated as a teardrop (see the module doc)
+        let r = p.half_width + p.obstacle_margin;
+        let reach_back = r.max(p.tail_in) + p.near_band;
+        let reach_fwd = r.max(p.tail_out) + p.near_band;
+        let mut count = vec![0u16; ns * nd];
+        let mut near = vec![0.0f64; ns * nd];
+        for &(s, d) in points {
+            let u = track.ahead(s, car_s);
+            if u < -p.behind || u > horizon + reach_back {
+                continue;
+            }
+            if u < p.front && (d - car_d).abs() < p.half_width {
+                continue; // inside the car's own footprint
+            }
+            let (dl, dr, _) = track.at(s);
+            if d >= dl - p.wall_ignore || d <= -(dr - p.wall_ignore) {
+                continue; // a wall (or outside the track)
+            }
+            let i0 = ((u - reach_back) / p.ds).floor().max(0.0) as usize;
+            let i1 = (((u + reach_fwd) / p.ds).ceil().max(0.0) as usize).min(ns - 1);
+            let j0 = ((d - r - p.near_band - d_lo) / p.dd).floor().max(0.0) as usize;
+            let j1 = (((d + r + p.near_band - d_lo) / p.dd).ceil().max(0.0) as usize).min(nd - 1);
+            for i in i0..=i1 {
+                let h = drop_half_width(i as f64 * p.ds - u, r, p.tail_in, p.tail_out, p.near_band);
+                if h.1 <= 0.0 {
+                    continue;
+                }
+                for j in j0..=j1 {
+                    let ad = (d_of(j) - d).abs();
+                    if ad <= h.0 {
+                        count[idx(i, j)] = count[idx(i, j)].saturating_add(1);
+                    } else if ad < h.1 {
+                        let pen = (h.1 - ad) / p.near_band;
+                        if pen > near[idx(i, j)] {
+                            near[idx(i, j)] = pen;
+                        }
+                    }
+                }
+            }
+        }
+        let min_pts = p.min_points.max(1) as u16;
+        let free = |i: usize, j: usize| {
+            let d = d_of(j);
+            d >= bounds[i].0 - 1e-9 && d <= bounds[i].1 + 1e-9 && (i == 0 || count[idx(i, j)] < min_pts)
+        };
+        let blocked_cells = count.iter().filter(|&&c| c >= min_pts).count();
+
+        // previous plan, as d along this grid's columns (None where it does not reach)
+        let prev_d: Vec<Option<f64>> = (0..ns)
+            .map(|i| {
+                let s = car_s + i as f64 * p.ds;
+                interp_prev(&self.prev, track, s)
+            })
+            .collect();
+
+        // A*: columns are layers, the goal is any cell of the last column
+        let kmax = ((p.max_lateral_slope * p.ds / p.dd).floor() as usize).max(1);
+        let j_start = (((car_d - d_lo) / p.dd).round().max(0.0) as usize).min(nd - 1);
+        let mut g = vec![f64::INFINITY; ns * nd];
+        let mut from = vec![usize::MAX; ns * nd];
+        let mut heap = BinaryHeap::new();
+        g[idx(0, j_start)] = 0.0;
+        heap.push(Open { f: (ns - 1) as f64 * p.ds, g: 0.0, i: 0, j: j_start });
+        let mut expanded = 0;
+        let mut goal = None;
+        let mut deepest = (0usize, j_start);
+        while let Some(Open { g: gc, i, j, .. }) = heap.pop() {
+            if gc > g[idx(i, j)] {
+                continue;
+            }
+            expanded += 1;
+            if i > deepest.0 || (i == deepest.0 && gc < g[idx(deepest.0, deepest.1)]) {
+                deepest = (i, j);
+            }
+            if i == ns - 1 {
+                goal = Some((i, j));
+                break;
+            }
+            let ni = i + 1;
+            let lo = j.saturating_sub(kmax);
+            let hi = (j + kmax).min(nd - 1);
+            for nj in lo..=hi {
+                if !free(ni, nj) {
+                    continue;
+                }
+                let (d0, d1) = (d_of(j), d_of(nj));
+                let step = p.ds.hypot(d1 - d0)
+                    + p.w_offset * d1.abs() * p.ds
+                    + p.w_lateral * (d1 - d0).powi(2) / p.ds
+                    + p.w_near * near[idx(ni, nj)] * p.ds
+                    + prev_d[ni].map_or(0.0, |pd| p.w_prev * (d1 - pd).abs() * p.ds)
+                    + if ni == ns - 1 { p.w_terminal * d1.abs() } else { 0.0 };
+                let ng = gc + step;
+                if ng < g[idx(ni, nj)] {
+                    g[idx(ni, nj)] = ng;
+                    from[idx(ni, nj)] = idx(i, j);
+                    heap.push(Open { f: ng + (ns - 1 - ni) as f64 * p.ds, g: ng, i: ni, j: nj });
+                }
+            }
+        }
+        let (end, blocked_at) = match goal {
+            Some(e) => (e, None),
+            None => (deepest, Some((deepest.0 + 1) as f64 * p.ds)),
+        };
+        let mut cells = vec![end];
+        let mut k = idx(end.0, end.1);
+        while from[k] != usize::MAX {
+            k = from[k];
+            cells.push((k / nd, k % nd));
+        }
+        cells.reverse();
+
+        // smooth d (the car's own cell stays), then waypoints with heading, curvature and speed
+        let mut d: Vec<f64> = cells.iter().map(|&(_, j)| d_of(j)).collect();
+        d[0] = car_d;
+        let d = smooth(&d, p.smooth_window);
+        let s: Vec<f64> = cells.iter().map(|&(i, _)| car_s + i as f64 * p.ds).collect();
+        let xy: Vec<(f64, f64)> = s.iter().zip(&d).map(|(&s, &d)| track.cartesian(s, d)).collect();
+        let n = xy.len();
+        let mut wpnts = Vec::with_capacity(n);
+        for k in 0..n {
+            let (a, b) = (xy[k.saturating_sub(1)], xy[(k + 1).min(n - 1)]);
+            let psi = (b.1 - a.1).atan2(b.0 - a.0);
+            let kappa = if k > 0 && k + 1 < n { curvature(xy[k - 1], xy[k], xy[k + 1]) } else { 0.0 };
+            let (dl, dr, vx) = track.at(s[k]);
+            let mut v = vx;
+            if kappa.abs() > 1e-6 {
+                v = v.min((p.a_lat_max / kappa.abs()).sqrt());
+            }
+            if let Some(b) = blocked_at {
+                let room = (b - (s[k] - car_s) - p.stop_margin).max(0.0);
+                v = v.min((2.0 * p.a_brake * room).sqrt());
+            }
+            wpnts.push(Wpnt {
+                id: k as i32,
+                s_m: track.wrap(s[k]),
+                d_m: d[k],
+                x_m: xy[k].0,
+                y_m: xy[k].1,
+                d_left: dl - d[k],
+                d_right: dr + d[k],
+                psi_rad: psi,
+                kappa_radpm: kappa,
+                vx_mps: v,
+                ax_mps2: 0.0,
+            });
+        }
+        let prev = s.iter().zip(&d).map(|(&s, &d)| (track.wrap(s), d)).collect();
+        (
+            Plan {
+                max_offset: d.iter().fold(0.0, |m: f64, v| m.max(v.abs())),
+                wpnts,
+                blocked_at,
+                blocked_cells,
+                expanded,
+                margin_scale: 1.0,
+            },
+            prev,
+        )
+    }
+}
+
+/// Half widths `(blocked, blocked + near band)` of the inflation at `du` along the raceline from the point: the larger
+/// of the round head (radius `r`) and the tails (width `r` at the point, 0 at `tail_in` before / `tail_out` after).
+fn drop_half_width(du: f64, r: f64, tail_in: f64, tail_out: f64, band: f64) -> (f64, f64) {
+    let shape = |rr: f64, ext: f64| {
+        let head = if du.abs() < rr { (rr * rr - du * du).sqrt() } else { 0.0 };
+        let (len, x) = if du < 0.0 { (tail_in, -du) } else { (tail_out, du) };
+        let tail = if len > 0.0 && x < len + ext { rr * (1.0 - x / (len + ext)).max(0.0) } else { 0.0 };
+        head.max(tail)
+    };
+    let blocked = shape(r, 0.0);
+    // the near band follows the same drop, one band wider all round
+    let outer = shape(r + band, band);
+    (blocked, outer.max(blocked))
+}
+
+fn interp_prev(prev: &[(f64, f64)], track: &Track, s: f64) -> Option<f64> {
+    if prev.len() < 2 {
+        return None;
+    }
+    let u: Vec<f64> = prev.iter().map(|&(ps, _)| track.ahead(ps, prev[0].0)).collect();
+    let q = track.ahead(s, prev[0].0);
+    if q < 0.0 || q > *u.last()? {
+        return None;
+    }
+    let k = u.partition_point(|&x| x <= q).clamp(1, u.len() - 1);
+    let f = (q - u[k - 1]) / (u[k] - u[k - 1]).max(1e-9);
+    Some(prev[k - 1].1 + f * (prev[k].1 - prev[k - 1].1))
+}
+
+fn smooth(d: &[f64], w: usize) -> Vec<f64> {
+    if w < 2 || d.len() < 3 {
+        return d.to_vec();
+    }
+    let h = w / 2;
+    (0..d.len())
+        .map(|k| {
+            if k == 0 {
+                return d[0];
+            }
+            let (a, b) = (k.saturating_sub(h), (k + h).min(d.len() - 1));
+            d[a..=b].iter().sum::<f64>() / (b - a + 1) as f64
+        })
+        .collect()
+}
+
+/// Signed curvature through three points (positive = left turn).
+fn curvature(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
+    let (abx, aby, bcx, bcy) = (b.0 - a.0, b.1 - a.1, c.0 - b.0, c.1 - b.1);
+    let cross = abx * bcy - aby * bcx;
+    let (la, lb, lc) = (abx.hypot(aby), bcx.hypot(bcy), (c.0 - a.0).hypot(c.1 - a.1));
+    let den = la * lb * lc;
+    if den < 1e-12 {
+        0.0
+    } else {
+        2.0 * cross / den
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A circle of radius 6 m (37.7 m long), 1.0 m of track on each side, 3 m/s.
+    fn circle() -> Track {
+        let n = 200;
+        let r = 6.0;
+        let w: Vec<Wpnt> = (0..=n)
+            .map(|k| {
+                let a = k as f64 / n as f64 * std::f64::consts::TAU;
+                Wpnt {
+                    id: k as i32,
+                    x_m: r * a.cos(),
+                    y_m: r * a.sin(),
+                    psi_rad: a + std::f64::consts::FRAC_PI_2,
+                    kappa_radpm: 1.0 / r,
+                    d_left: 1.0,
+                    d_right: 1.0,
+                    vx_mps: 3.0,
+                    ..Default::default()
+                }
+            })
+            .collect();
+        Track::new(&w).unwrap()
+    }
+
+    /// A small round obstacle (a ring of points) at `(s, d)`.
+    fn obstacle(s: f64, d: f64) -> Vec<(f64, f64)> {
+        (0..12).map(|k| {
+            let a = k as f64 / 12.0 * std::f64::consts::TAU;
+            (s + 0.08 * a.cos(), d + 0.08 * a.sin())
+        }).collect()
+    }
+
+    #[test]
+    fn free_track_is_the_raceline() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 2.0, 0.0, 3.0, &[]);
+        assert!(plan.blocked_at.is_none());
+        assert!(plan.max_offset < 1e-9, "{}", plan.max_offset);
+        assert!(plan.wpnts.len() > 25);
+        assert!((plan.wpnts.last().unwrap().s_m - 2.0 - (plan.wpnts.len() - 1) as f64 * 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn steps_around_an_obstacle_on_the_raceline_and_comes_back() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(1.5, 0.0));
+        assert!(plan.blocked_at.is_none());
+        let p = &pl.params;
+        let need = p.half_width + p.obstacle_margin + 0.08 - p.dd;
+        let at_obs = plan.wpnts.iter().min_by(|a, b| (a.s_m - 1.5).abs().partial_cmp(&(b.s_m - 1.5).abs()).unwrap()).unwrap();
+        assert!(at_obs.d_m.abs() >= need, "passes at d = {:.3}, needs {need:.3}", at_obs.d_m);
+        assert!(plan.wpnts.last().unwrap().d_m.abs() < 0.05, "back on the line: {:.3}", plan.wpnts.last().unwrap().d_m);
+    }
+
+    #[test]
+    fn takes_the_side_that_leaves_the_line_least() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        // obstacle a bit left of the line: going right is the smaller detour
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(1.5, 0.12));
+        let at_obs = plan.wpnts.iter().min_by(|a, b| (a.s_m - 1.5).abs().partial_cmp(&(b.s_m - 1.5).abs()).unwrap()).unwrap();
+        assert!(at_obs.d_m < 0.0, "went left: d = {:.3}", at_obs.d_m);
+    }
+
+    #[test]
+    fn wall_points_are_not_obstacles() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let walls: Vec<(f64, f64)> = (0..40).flat_map(|k| [(k as f64 * 0.1, 1.0), (k as f64 * 0.1, -1.0)]).collect();
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &walls);
+        assert_eq!(plan.blocked_cells, 0);
+        assert!(plan.max_offset < 1e-9);
+    }
+
+    #[test]
+    fn a_closed_track_stops_before_the_block() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let wall: Vec<(f64, f64)> = (0..=40).map(|k| (2.0, -0.85 + k as f64 * 0.0425)).collect();
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &wall);
+        let b = plan.blocked_at.expect("must be blocked");
+        assert!(b < 2.0 && b > 1.5, "blocked at {b}");
+        let v_end = plan.wpnts.last().unwrap().vx_mps;
+        assert!(v_end < 0.5, "still {v_end} m/s at the block");
+    }
+
+    #[test]
+    fn works_across_the_start_line() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let l = t.length();
+        let plan = pl.plan(&t, l - 0.5, 0.0, 3.0, &obstacle(0.8, 0.0));
+        assert!(plan.blocked_at.is_none());
+        assert!(plan.max_offset > 0.2, "did not avoid the obstacle past the start line");
+        assert!(plan.wpnts.iter().all(|w| w.s_m >= 0.0 && w.s_m < l));
+    }
+
+    #[test]
+    fn single_noisy_returns_are_ignored() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &[(1.5, 0.0)]);
+        assert_eq!(plan.blocked_cells, 0);
+        assert!(plan.max_offset < 1e-9);
+    }
+
+    #[test]
+    fn teardrop_leaves_the_line_earlier_than_a_circle() {
+        let t = circle();
+        let first_off = |tail_in: f64, tail_out: f64| {
+            let mut pl = Planner::new(Params { tail_in, tail_out, ..Params::default() });
+            let plan = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(2.5, 0.0));
+            assert!(plan.blocked_at.is_none());
+            plan.wpnts.iter().find(|w| w.d_m.abs() > 0.02).map(|w| w.s_m).unwrap()
+        };
+        let (c, drop) = (first_off(0.0, 0.0), first_off(0.6, 0.3));
+        assert!(drop < c, "teardrop leaves at s {drop:.2}, circle at {c:.2}");
+    }
+
+    #[test]
+    fn drop_shape() {
+        let (r, band) = (0.23, 0.15);
+        assert!((drop_half_width(0.0, r, 0.6, 0.3, band).0 - r).abs() < 1e-12);
+        assert!((drop_half_width(-0.3, r, 0.6, 0.3, band).0 - 0.5 * r).abs() < 1e-12, "half way down the front tail");
+        assert_eq!(drop_half_width(-0.61, r, 0.6, 0.3, band).0, 0.0);
+        assert_eq!(drop_half_width(0.31, r, 0.6, 0.3, band).0, 0.0);
+        assert!(drop_half_width(0.1, r, 0.0, 0.0, band).0 > 0.2, "circle head");
+    }
+
+    #[test]
+    fn narrow_gap_passes_with_smaller_margins() {
+        let t = circle();
+        let mut pl = Planner::new(Params { tail_in: 0.0, tail_out: 0.0, ..Params::default() });
+        // obstacles fill the track up to the walls on both sides and leave one gap in the middle, a bit wider than the
+        // car but narrower than car + full margins
+        let mut pts = Vec::new();
+        for d in [0.30, 0.45, 0.60, 0.75] {
+            pts.extend(obstacle(2.0, d));
+            pts.extend(obstacle(2.0, -d));
+        }
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &pts);
+        assert!(plan.blocked_at.is_none(), "should pass with smaller margins");
+        assert!(plan.margin_scale < 1.0, "margin {}", plan.margin_scale);
+        // with only full margins it is blocked
+        let mut strict = Planner::new(Params { tail_in: 0.0, tail_out: 0.0, margin_steps: vec![1.0], ..Params::default() });
+        assert!(strict.plan(&t, 0.0, 0.0, 3.0, &pts).blocked_at.is_some());
+    }
+
+    #[test]
+    fn a_car_outside_the_bounds_comes_back_in() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        // bounds are +-0.8 m; the car is at 0.95 m
+        let plan = pl.plan(&t, 0.0, 0.95, 3.0, &[]);
+        assert!(plan.blocked_at.is_none());
+        assert!(plan.wpnts.last().unwrap().d_m.abs() < 0.3, "ends at {:.2}", plan.wpnts.last().unwrap().d_m);
+    }
+
+    #[test]
+    fn points_on_the_car_are_ignored() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(0.1, 0.05));
+        assert_eq!(plan.blocked_cells, 0);
+        assert!(plan.blocked_at.is_none());
+    }
+
+    #[test]
+    fn a_raceline_close_to_the_wall_is_kept() {
+        // track width only 0.15 m on the right: the raceline is closer to the wall than half width + margin
+        let n = 200;
+        let w: Vec<Wpnt> = (0..=n).map(|k| {
+            let a = k as f64 / n as f64 * std::f64::consts::TAU;
+            Wpnt { id: k as i32, x_m: 6.0 * a.cos(), y_m: 6.0 * a.sin(), psi_rad: a + std::f64::consts::FRAC_PI_2,
+                   d_left: 1.0, d_right: 0.15, vx_mps: 3.0, ..Default::default() }
+        }).collect();
+        let t = Track::new(&w).unwrap();
+        let plan = Planner::new(Params::default()).plan(&t, 0.0, 0.0, 3.0, &[]);
+        assert!(plan.blocked_at.is_none());
+        assert!(plan.max_offset < 1e-9, "pushed off the raceline by {:.2}", plan.max_offset);
+    }
+
+    #[test]
+    fn keeps_the_side_it_chose() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let first = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(2.0, 0.0));
+        let side = first.wpnts.iter().map(|w| w.d_m).fold(0.0, |a: f64, d| if d.abs() > a.abs() { d } else { a }).signum();
+        for k in 1..10 {
+            let plan = pl.plan(&t, 0.1 * k as f64, 0.0, 3.0, &obstacle(2.0, 0.0));
+            let s2 = plan.wpnts.iter().map(|w| w.d_m).fold(0.0, |a: f64, d| if d.abs() > a.abs() { d } else { a }).signum();
+            assert_eq!(s2, side, "switched sides at step {k}");
+        }
+    }
+}

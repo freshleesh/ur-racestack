@@ -14,6 +14,7 @@ panels) and other branches; new work on these folders happens here.
 | `tools/ctrl_id` | tyre / steering models, the ff simulator | `laptop/ctrl_id` |
 | `tools/loc_data` | offline localization research (replays, curve maps, figures) | `laptop/loc_data` |
 | `tools/sim` | the old laptop simulator | `laptop/sim` |
+| `crates/unicorn-astar` | A* local planner on the raceline's Frenet frame (node `ros/src/bin/astar_planner.rs`, see below) | new (2026-12-04) |
 | `maps` | our map folders (grid, locest curves, raceline) | `maps` |
 | `config/sensors_tf.yaml` | our stack's sensor mounts with their calibration history | `src/unicorn_bringup/config` |
 
@@ -31,3 +32,24 @@ python3 team/tools/raceline/to_racestack_map.py team/maps/<map> cars/nuc14/maps
 ```
 
 The tools find maps and configs relative to this folder (`UNICORN_TEAM` overrides it; they used `~/unicorn_ws` before).
+
+## A* local planner (`crates/unicorn-astar`, node `astar_planner`)
+
+Follows the raceline and steps around what the lidar sees. The search grid runs ahead of the car in the raceline's
+Frenet frame (`s` along, `d` across, 0.10 x 0.04 m, 3-8 m ahead by speed); the cost is the lateral offset from the
+raceline (plus smoothness, a pull back onto the line at the horizon end, closeness to obstacles and to the last plan),
+so with a free track the path is the raceline. Raw lidar points inside the track are inflated by the car's half width +
+a margin as a teardrop (round at the point, tails narrowing along `s`: `tail_in` 0.6 m towards the car, `tail_out`
+0.3 m past it), so the path leaves and rejoins the line gradually. Points on the walls (within `wall_ignore` of the
+raceline's track width) and inside the car's own footprint are ignored; the raceline itself is always allowed (it has
+its own safety width). With nothing getting through, the margins shrink in steps (`margin_steps` 1, 0.5, 0); still
+blocked, the path brakes to a stop before the block.
+
+Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`
+(JSON), `/astar/path` (nav_msgs/Path). ff_controller follows it with `path_topic:=/behavior_strategy`.
+On bag rec_1202_2102 (moved walls): 2 ms per scan (1300 points), blocked 0.1 % of plans.
+
+```bash
+cargo test -p unicorn-astar
+cargo run --release -p unicorn-astar --example replay_dump -- <dump.json>   # frames dumped from a bag
+```
