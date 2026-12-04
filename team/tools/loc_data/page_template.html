@@ -1,0 +1,170 @@
+<title>11-21 주행 백 데이터</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: lab notebook — one reading column, wide tables scroll in place, findings as numbered log entries */
+:root {
+  --bg: #f3f5f7; --surface: #ffffff; --fg: #1b2530; --muted: #5d6b79; --rule: #d5dce3;
+  --accent: #0f6e8c; --ok: #1f7a4d; --warn: #a86a00; --bad: #b3322b;
+  --ok-bg: #e3f2ea; --warn-bg: #fbf0dc; --bad-bg: #f8e3e1;
+  --sans: "IBM Plex Sans KR", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #11171d; --surface: #182029; --fg: #e3e9ef; --muted: #93a1ae; --rule: #2a3540;
+  --accent: #4fb3d4; --ok: #5fcf93; --warn: #e3a948; --bad: #ee7c74;
+  --ok-bg: #173226; --warn-bg: #352812; --bad-bg: #3a1c1a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #11171d; --surface: #182029; --fg: #e3e9ef; --muted: #93a1ae; --rule: #2a3540;
+  --accent: #4fb3d4; --ok: #5fcf93; --warn: #e3a948; --bad: #ee7c74;
+  --ok-bg: #173226; --warn-bg: #352812; --bad-bg: #3a1c1a; color-scheme: dark }
+body { background: var(--bg); color: var(--fg); font-family: var(--sans); font-size: 15px; line-height: 1.65; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 40px; }
+header { display: grid; gap: 8px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+h1 { font-size: clamp(26px, 4vw, 36px); line-height: 1.2; margin: 0; text-wrap: balance; font-weight: 700; }
+h2 { font-size: 20px; margin: 0 0 12px; text-wrap: balance; }
+.lede { color: var(--muted); max-width: 68ch; margin: 0; }
+.stats { display: flex; flex-wrap: wrap; gap: 8px 28px; font-family: var(--mono); font-size: 13px; color: var(--muted); }
+.stats b { color: var(--fg); font-weight: 500; font-size: 15px; }
+section { display: grid; gap: 12px; min-width: 0; }
+p { margin: 0; max-width: 72ch; }
+.findings { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; counter-reset: f; }
+.findings li { display: grid; grid-template-columns: 2.2em 1fr; gap: 4px 12px; counter-increment: f; }
+.findings li::before { content: counter(f, decimal-leading-zero); font-family: var(--mono); color: var(--accent); font-size: 13px; padding-top: 3px; }
+.findings li > div { min-width: 0; display: grid; gap: 4px; }
+.findings b.t { font-weight: 700; }
+.findings .d { color: var(--muted); }
+.tbl { overflow-x: auto; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; white-space: nowrap; }
+th { font-weight: 500; color: var(--muted); font-size: 12px; background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 13px; }
+td.note { white-space: normal; min-width: 220px; color: var(--muted); }
+.mono { font-family: var(--mono); font-size: 13px; }
+.pill { display: inline-block; padding: 0 8px; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.pill.ok { background: var(--ok-bg); color: var(--ok); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+figure { margin: 0; display: grid; gap: 8px; }
+figure img { width: 100%; border: 1px solid var(--rule); border-radius: 6px; background: #fff; }
+figcaption { color: var(--muted); font-size: 13px; max-width: 80ch; }
+.spec { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.spec div { background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px; display: grid; gap: 2px; min-width: 0; }
+.spec .k { font-family: var(--mono); font-size: 12px; color: var(--muted); letter-spacing: .04em; }
+.spec .v { font-weight: 500; }
+.spec .s { color: var(--muted); font-size: 13px; }
+ol.next { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; max-width: 76ch; }
+.small { font-size: 13px; color: var(--muted); }
+code { font-family: var(--mono); font-size: .92em; }
+</style>
+
+<div class="wrap">
+<header>
+  <div class="eyebrow">UNICORN · 2D localization · 데이터 정리</div>
+  <h1>11-21 주행 백 데이터</h1>
+  <p class="lede">3D 라이다 없이 GL-5 2D + IMU + 바퀴 오도메트리로 KISS-3D급 로컬라이제이션을 만들기 위한 첫 단계. T7에 있는 11-21 백 전부를 노트북에서 훑어, 무엇이 기록됐고 어디를 정답(기준 궤적)으로 쓸 수 있는지 정리했다.</p>
+  <div class="stats"><span><b>{{NBAGS}}</b> 백</span><span><b>{{DUR}}</b> 분</span><span><b>{{DIST}}</b> m 주행</span><span>맵 <b>map_1121_1425</b></span><span>2026-11-23 분석</span></div>
+</header>
+
+<section>
+  <h2>핵심 발견</h2>
+  <ol class="findings">
+    <li><div><b class="t">맵 실수는 사실상 영향이 없었다.</b><span class="d">KISS가 돈 7개 백 모두, 녹화된 KISS 위치에 GL-5 스캔을 놓으면 map_1121_1425 벽과 99~100% 겹친다 (스캔 점이 벽 10 cm 이내인 비율의 중앙값). KISS가 glim_1121_1330 맵으로 돌던 1943·2002·2043도 마찬가지다. 두 GLIM 맵이 같은 출발점에서 만들어져 좌표계가 거의 같기 때문이다. 예외는 위치를 잃은 2026 (0.57)뿐이다.</span></div></li>
+    <li><div><b class="t">기준 궤적 8개 백 완성: 336초, 실차에서 놓친 구간까지 정확하다.</b><span class="d">노트북에서 KISS-3D를 올바른 맵으로 다시 재생해, 스캔 시점의 보정 위치만 기준 궤적으로 저장했다 (실차 출력의 0.2~0.4 m 예측 점프 제외). 실차에서 위치를 잃었던 2026·2051도 재생에서는 끝까지 추적했다 (사용 가능 99~100%). 실차 KISS 실패는 알고리즘이 아니라 차량의 실시간 처리 문제였다는 뜻이다. 매핑 백 1425는 GLIM 매핑 궤적을 정답으로 쓴다.</span></div></li>
+    <li><div><b class="t">고속 데이터가 거의 없다.</b><span class="d">기준 궤적이 있는 시간 중 5 m/s 초과는 1.9초뿐이고 모두 사고 백(2026, 2043)이다. 덕트 25초, 헤어핀 31초, 요레이트 1.5 rad/s 초과 32.6초, 3 m/s 초과 63.9초는 충분히 있다. 고속 회전과 고속 복도 시나리오는 데이터를 더 따야 한다.</span></div></li>
+    <li><div><b class="t">센서 시간 정보는 회전 보정에 충분하다.</b><span class="d">GL-5는 빔별 시간 간격(12.5 µs)을 주고, 스캔 헤더 시각은 스캔 시작으로 보인다. MicroStrain IMU는 PC 수신 시각으로 찍혀 2.9 ms 흔들린다. 둘 사이 시간 오프셋은 아직 재지 않았다.</span></div></li>
+    <li><div><b class="t">바퀴 속도 스케일은 맞다.</b><span class="d">KISS로 본 실제 속도 대비 바퀴 속도는 속도 구간별로 0.97~1.04. 길이 방향 오도메트리는 믿을 만하다. 다만 급제동·스핀·벽 접촉 때는 따로 걸러야 한다.</span></div></li>
+  </ol>
+</section>
+
+<section>
+  <h2>백별 요약</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>백</th><th>주행</th><th class="num">길이 s</th><th class="num">거리 m</th><th class="num">최고 m/s</th><th class="num">|요레이트| p99</th><th class="num">|a_y| p99</th><th class="num">KISS 공백 &gt;80 ms / 최대 ms</th><th class="num">스캔-맵 일치</th><th class="num">정답 가능</th><th>메모</th></tr></thead>
+    <tbody>
+{{ROWS}}
+    </tbody>
+  </table></div>
+  <p class="small">스캔-맵 일치: 녹화된 KISS 위치에 GL-5 스캔을 놓았을 때 벽 10 cm 이내 점 비율의 중앙값. 정답 가능: 움직인 시간 중 KISS가 50 ms 이내로 신선하고 그 스캔의 일치도가 0.8 이상인 비율. 2043의 |a_y| p99가 큰 건 벽 충돌 충격이다.</p>
+</section>
+
+<section>
+  <figure>
+    <img src="trajectories.png" alt="백별 KISS 궤적을 map_1121_1425 벽 위에 속도 색으로 그린 그림. 빨간 원은 정답으로 쓸 수 없는 구간">
+    <figcaption>백별 궤적 (녹화된 KISS, 속도 색). 빨간 원은 정답으로 쓸 수 없는 지점. 2026은 트랙 밖으로, 2043은 섬 안으로, 2051은 위쪽 벽을 넘어가는 구간이 위치를 잃은 곳이다. 배경 벽은 GLIM 2D 지도라 실제보다 약 10 cm 두껍게 그려져 있다.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>기준 궤적 (정답)</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>백</th><th>출처</th><th class="num">포즈</th><th class="num">스캔-맵 일치 중앙 / 하위 5%</th><th class="num">사용 가능</th><th class="num">실차 KISS와 차이 cm (중앙 / p95 / 최대)</th><th>판정</th></tr></thead>
+    <tbody>
+{{GT}}
+    </tbody>
+  </table></div>
+  <p class="small">스캔-맵 일치는 GLIM 3D 맵의 원본 벽 점(두껍게 하지 않음) 기준, 기준 궤적 위치에 놓은 GL-5 스캔 점이 10 cm 이내인 비율. 사용 가능 = 일치 0.7 이상이고 KISS가 그 스캔에서 수렴. 실차 KISS 차이가 큰 2026·2043·2051은 실차가 위치를 잃은 구간이다. 저장: <code>loc_data/gt/&lt;백&gt;_gt.npz</code> (t, x, y, yaw, fit, valid).</p>
+</section>
+
+<section>
+  <h2>시나리오별 데이터 양</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>시나리오</th><th class="num">기준 궤적 있는 시간 s</th><th>백별 (s)</th></tr></thead>
+    <tbody>
+{{COV}}
+    </tbody>
+  </table></div>
+  <p class="small">덕트는 칠한 트랙 마스크(원본 벽)에서 그 자리의 트랙 폭이 0.7 m 미만인 곳. 헤어핀은 주행 궤적 곡률 |요레이트/속도| &gt; 0.8. 1305·1425는 KISS가 없어 정답 시간에서 빠진다.</p>
+</section>
+
+<section>
+  <figure>
+    <img src="timeseries.png" alt="고속·사고 백 네 개의 바퀴 속도, 요레이트, 스캔-맵 일치도, KISS 지연 시계열">
+    <figcaption>고속·사고 백의 시계열. 바퀴 속도, |요레이트|, 스캔-맵 일치도(×6), KISS 지연(×15 s). 일치도가 떨어지고 KISS 지연이 튀는 곳이 위치를 잃은 순간이다.</figcaption>
+  </figure>
+</section>
+
+<section>
+  <h2>기준선: 카토그래퍼 로컬라이제이션</h2>
+  <p>같은 8개 백을 실시간으로, 백마다 다른 ROS 도메인에서 동시에 재생해 돌렸다. 카토는 차량과 같은 소스·설정(map_1121_1425.pbstream, localization_2d.lua)을 노트북에서 빌드했고, 기준 궤적의 시작 위치에서 출발시켰다. 카토 맵과 GLIM 맵 사이 정합 자체에 중앙값 3.8 cm 오차가 있어, 카토 수치의 바닥은 그 정도다.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>후보</th><th class="num">주행 전체</th><th class="num">덕트</th><th class="num">헤어핀</th><th class="num">요레이트 &gt; 1.5</th><th class="num">3 m/s 초과</th><th class="num">종 / 횡 p95 (전체)</th><th class="num">튐 / 최장 로스트</th></tr></thead>
+    <tbody>
+{{BASE}}
+    </tbody>
+  </table></div>
+  <p class="small">각 칸: 위치 오차 중앙값 / p95 (cm) · 로스트(오차 &gt; 0.5 m) 비율. 실차 KISS-3D는 1425(매핑 백)에 기록이 없어 289초 기준, 나머지는 336초. 실차 KISS의 큰 최대값은 2026·2043·2051에서 위치를 잃은 순간이다.</p>
+  <ol class="findings">
+    <li><div><b class="t">카토는 속도가 붙으면 길이 방향으로 무너진다.</b><span class="d">3 m/s 초과에서 중앙값 36 cm, 시간의 42%를 로스트. 오차의 대부분이 종방향(p95 97 cm, 횡 30 cm)이다. 출력 시각 문제는 아니다 (시간 이동으로 맞춰 봐도 줄지 않음).</span></div></li>
+    <li><div><b class="t">바퀴 오도메트리는 종방향에는 약, 회전에는 독이다.</b><span class="d">오도메트리를 켜면 종 p95가 73 → 50 cm, 덕트에서는 70 → 26 cm로 준다. 대신 횡 p95가 38 → 65 cm, 방향 p95가 2.5 → 7.5°로 나빠진다. /vesc/odom의 회전은 서보 명령으로 계산되는데, RC 주행에서는 명령이 0이고 ff 주행에서도 실제 회전이 명령보다 21% 크기 때문이다 (1425에서 방향 p95 18.6°). 새 추정기는 바퀴에서 속도만, 회전은 IMU에서 가져와야 한다.</span></div></li>
+  </ol>
+</section>
+
+<section>
+  <h2>센서 기록 사양</h2>
+  <div class="spec">
+    <div><span class="k">/scan · GL-5</span><span class="v">40 Hz, 1500빔 / 270°</span><span class="s">빔 간격 12.5 µs (스윕 18.75 ms), 헤더 = 스캔 시작 추정 (수신보다 42.9 ms 앞). 최대 공백 25~52 ms = 가끔 1장 누락</span></div>
+    <div><span class="k">/microstrain/imu/data_raw</span><span class="v">약 84 Hz</span><span class="s">PC 수신 시각, 흔들림 2.9 ms. imu_link는 뒤집혀 장착 (roll 178.8°)</span></div>
+    <div><span class="k">/livox/imu</span><span class="v">200 Hz</span><span class="s">기기 시각, 흔들림 0.8 ms</span></div>
+    <div><span class="k">/vesc/odom</span><span class="v">50 Hz</span><span class="s">바퀴 속도. 스케일은 KISS 대비 0.97~1.04</span></div>
+    <div><span class="k">/kiss_loc/odometry</span><span class="v">약 230 Hz</span><span class="s">IMU 주기 예측 + 스캔 보정. 보정 때 0.2~0.4 m 점프</span></div>
+    <div><span class="k">/vesc/ackermann_cmd, /drive</span><span class="v">50 Hz</span><span class="s">ff 백에만 /drive 있음. RC 백은 명령이 전부 0</span></div>
+  </div>
+</section>
+
+<section>
+  <h2>다음 할 일</h2>
+  <ol class="next">
+    <li>카토 설정 실험: 오도메트리 회전 가중치 0 (속도만 사용), 스캔 매칭·전역 제약 주기 조정.</li>
+    <li>GL-5–IMU 시간 오프셋 측정, 랩을 따라 스캔 매칭 헤시안으로 퇴화 지도 계산.</li>
+    <li>고속(5 m/s 이상) 직선·회전 데이터 추가 취득. 1305(맵 이전 IMU 보정 주행)는 시작 위치를 몰라 제외했다.</li>
+  </ol>
+</section>
+
+<p class="small">생성: <code>laptop/loc_data/bag_inventory.py</code>, <code>tag_segments.py</code>, <code>make_figs.py</code> · 원자료 <code>/media/unicorn/T7/bag/2026_11/rec_1121_*</code> · 맵 벽 <code>carto_ds/out/ref.pgm</code>, 트랙 마스크 <code>paint/map_1121_1425/track_mask_clean.png</code></p>
+</div>
