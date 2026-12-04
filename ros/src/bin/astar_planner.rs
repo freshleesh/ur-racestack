@@ -53,6 +53,7 @@ fn main() -> NodeResult {
         tail_time_in: f64_or(&y, "tail_time_in", d.tail_time_in),
         tail_time_out: f64_or(&y, "tail_time_out", d.tail_time_out),
         wall_margin: f64_or(&y, "wall_margin", d.wall_margin),
+        bound_extra: f64_or(&y, "bound_extra", d.bound_extra),
         wall_ignore: f64_or(&y, "wall_ignore", d.wall_ignore),
         w_near_wall: f64_or(&y, "w_near_wall", d.w_near_wall),
         min_points: i64_or(&y, "min_points", d.min_points as i64).max(1) as usize,

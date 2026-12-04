@@ -46,6 +46,11 @@ pub struct Params {
     pub tail_time_out: f64,
     /// Kept between the car's side and the track boundary [m].
     pub wall_margin: f64,
+    /// The raceline's track width (`d_left`, `d_right`) widened by this much [m] for the band the path may use. The
+    /// walls the lidar sees are inflated like obstacles, so the track width is only an outer limit; at its exact value
+    /// it closed real openings (bag_1796388413: d_left 0.39 m where the wall is at 0.7 m, an obstacle on the line
+    /// left a 0.6 m gap, the plan was blocked from 4 m out and the car nearly stopped).
+    pub bound_extra: f64,
     /// Lidar points closer than this to the raceline's track boundary are walls [m]: inflated like obstacles (the car's
     /// half width + margin) but as a circle without teardrop tails (a wall is a line; tails would close openings), and
     /// their proximity cost is `w_near_wall` times the obstacles' (so the path does not leave the raceline at every
@@ -112,6 +117,7 @@ impl Default for Params {
             tail_time_in: 0.4,
             tail_time_out: 0.3,
             wall_margin: 0.05,
+            bound_extra: 0.25,
             wall_ignore: 0.12,
             w_near_wall: 0.3,
             min_points: 2,
@@ -318,6 +324,7 @@ impl Planner {
         let bounds: Vec<(f64, f64)> = (0..ns)
             .map(|i| {
                 let (dl, dr, _) = track.at(car_s + i as f64 * p.ds);
+                let (dl, dr) = (dl + p.bound_extra, dr + p.bound_extra);
                 let (lo, hi) = (-(dr - p.half_width - p.wall_margin), dl - p.half_width - p.wall_margin);
                 let back = slope * i as f64 * p.ds;
                 // the raceline itself is always allowed: it was optimised with its own safety width, so the
@@ -743,7 +750,8 @@ mod tests {
     fn a_closed_track_stops_before_the_block() {
         let t = circle();
         let mut pl = Planner::new(Params::default());
-        let wall: Vec<(f64, f64)> = (0..=40).map(|k| (2.0, -0.85 + k as f64 * 0.0425)).collect();
+        // across the whole band (track width + bound_extra), as the lidar sees an obstacle meeting the walls
+        let wall: Vec<(f64, f64)> = (0..=60).map(|k| (2.0, -1.3 + k as f64 * 2.6 / 60.0)).collect();
         let plan = pl.plan(&t, 0.0, 0.0, 3.0, &wall);
         let b = plan.blocked_at.expect("must be blocked");
         // the teardrop's approach tail (at least 3 m/s * tail_time_in) blocks before the line itself
@@ -850,7 +858,7 @@ mod tests {
         let mut pl = Planner::new(Params { tail_in: 0.0, tail_out: 0.0, tail_time_in: 0.0, tail_time_out: 0.0, ..Params::default() });
         let wall = |half_gap: f64| {
             let mut pts = Vec::new();
-            for k in 0..4 {
+            for k in 0..8 {
                 let d = half_gap + 0.08 + 0.15 * k as f64;
                 pts.extend(obstacle(2.0, d));
                 pts.extend(obstacle(2.0, -d));
