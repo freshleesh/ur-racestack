@@ -653,6 +653,8 @@ fn main() -> NodeResult {
                         Err(e) => (false, format!("publish failed: {e}")),
                     }
                 }
+                // ur-pit v2 commands (channels, car-side recording) belong to ur_pit_bridge; this v1 bridge refuses them.
+                (_, Some(_)) => (false, "not supported by this bridge (use ur-pit's ur_pit_bridge)".to_string()),
             };
             srv.ack(&c, ok, &msg);
         }
