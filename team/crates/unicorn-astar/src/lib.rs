@@ -53,8 +53,17 @@ pub struct Params {
     pub near_band: f64,
     /// Cost per metre of offset from the previous plan per metre travelled (keeps the side once chosen).
     pub w_prev: f64,
-    /// Moving-average window on `d` (cells) before the path is sent.
+    /// The path may start anywhere in the car's column at this cost per metre from the car (2026-12-04): a car a few cm
+    /// off the raceline then gets the raceline, not a sharp bend back to it that a curvature feed-forward follows to
+    /// full lock; the controller closes the small offset with its own feedback. Near an obstacle starting at the car
+    /// stays cheaper.
+    pub w_start: f64,
+    /// Moving-average window on `d` (cells), applied twice before the path is sent: the grid path is a staircase
+    /// (one `dd` step per `ds`), which a controller's curvature feed-forward reads as +-4 1/m spikes (2026-12-04).
     pub smooth_window: usize,
+    /// Curvature of the sent path from points this many cells apart (not neighbours), and its limit [1/m].
+    pub kappa_span: usize,
+    pub kappa_max: f64,
     /// Speed limits of the local path: lateral acceleration and braking [m/s^2].
     pub a_lat_max: f64,
     pub a_brake: f64,
@@ -88,15 +97,18 @@ impl Default for Params {
             max_lateral_slope: 0.6,
             w_offset: 3.0,
             w_terminal: 2.0,
-            w_lateral: 2.0,
+            w_lateral: 5.0,
             w_near: 1.0,
             near_band: 0.15,
             w_prev: 0.3,
-            smooth_window: 5,
+            w_start: 2.0,
+            smooth_window: 9,
             a_lat_max: 4.0,
             a_brake: 3.0,
             stop_margin: 0.3,
             behind: 0.3,
+            kappa_span: 3,
+            kappa_max: 3.0,
             front: 0.45,
             margin_steps: vec![1.0, 0.5, 0.0],
         }
@@ -329,8 +341,14 @@ impl Planner {
         let mut g = vec![f64::INFINITY; ns * nd];
         let mut from = vec![usize::MAX; ns * nd];
         let mut heap = BinaryHeap::new();
-        g[idx(0, j_start)] = 0.0;
-        heap.push(Open { f: (ns - 1) as f64 * p.ds, g: 0.0, i: 0, j: j_start });
+        for j in 0..nd {
+            if !free(0, j) && j != j_start {
+                continue;
+            }
+            let g0 = p.w_start * (d_of(j) - car_d).abs();
+            g[idx(0, j)] = g0;
+            heap.push(Open { f: g0 + (ns - 1) as f64 * p.ds, g: g0, i: 0, j });
+        }
         let mut expanded = 0;
         let mut goal = None;
         let mut deepest = (0usize, j_start);
@@ -380,18 +398,33 @@ impl Planner {
         }
         cells.reverse();
 
-        // smooth d (the car's own cell stays), then waypoints with heading, curvature and speed
-        let mut d: Vec<f64> = cells.iter().map(|&(_, j)| d_of(j)).collect();
-        d[0] = car_d;
-        let d = smooth(&d, p.smooth_window);
+        // smooth d (the car's own cell stays), then waypoints with heading, curvature and speed. Smoothing pulls the
+        // path in at the sides of an obstacle: a smoothed path that enters a blocked cell is smoothed less instead.
+        let raw: Vec<f64> = cells.iter().map(|&(_, j)| d_of(j)).collect();
+        let clear = |d: &[f64]| {
+            cells.iter().zip(d).skip(1).all(|(&(i, _), &dv)| {
+                let j = ((dv - d_lo) / p.dd).round().clamp(0.0, (nd - 1) as f64) as usize;
+                count[idx(i, j)] < min_pts
+            })
+        };
+        let w = p.smooth_window;
+        let d = [smooth(&smooth(&raw, w), w), smooth(&raw, w), smooth(&raw, (w / 2).max(2))]
+            .into_iter()
+            .find(|d| clear(d))
+            .unwrap_or(raw);
         let s: Vec<f64> = cells.iter().map(|&(i, _)| car_s + i as f64 * p.ds).collect();
         let xy: Vec<(f64, f64)> = s.iter().zip(&d).map(|(&s, &d)| track.cartesian(s, d)).collect();
         let n = xy.len();
         let mut wpnts = Vec::with_capacity(n);
+        let h = p.kappa_span.max(1);
+        let kap = |k: usize| {
+            let (a, c) = (k.saturating_sub(h), (k + h).min(n - 1));
+            if c > k && k > a { curvature(xy[a], xy[k], xy[c]).clamp(-p.kappa_max, p.kappa_max) } else { 0.0 }
+        };
         for k in 0..n {
             let (a, b) = (xy[k.saturating_sub(1)], xy[(k + 1).min(n - 1)]);
             let psi = (b.1 - a.1).atan2(b.0 - a.0);
-            let kappa = if k > 0 && k + 1 < n { curvature(xy[k - 1], xy[k], xy[k + 1]) } else { 0.0 };
+            let kappa = kap(if k < h { h.min(n - 1) } else { k });
             let (dl, dr, vx) = track.at(s[k]);
             let mut v = vx;
             if kappa.abs() > 1e-6 {
@@ -459,18 +492,20 @@ fn interp_prev(prev: &[(f64, f64)], track: &Track, s: f64) -> Option<f64> {
     Some(prev[k - 1].1 + f * (prev[k].1 - prev[k - 1].1))
 }
 
+/// Centred moving average; beyond the ends the end values repeat (a truncated window would bias the first points
+/// towards the ones after them and bend the path at the car). The first point (the car) stays.
 fn smooth(d: &[f64], w: usize) -> Vec<f64> {
     if w < 2 || d.len() < 3 {
         return d.to_vec();
     }
-    let h = w / 2;
-    (0..d.len())
+    let h = (w / 2) as isize;
+    let n = d.len() as isize;
+    (0..n)
         .map(|k| {
             if k == 0 {
                 return d[0];
             }
-            let (a, b) = (k.saturating_sub(h), (k + h).min(d.len() - 1));
-            d[a..=b].iter().sum::<f64>() / (b - a + 1) as f64
+            (k - h..=k + h).map(|i| d[i.clamp(0, n - 1) as usize]).sum::<f64>() / (2 * h + 1) as f64
         })
         .collect()
 }
@@ -673,6 +708,16 @@ mod tests {
         let plan = Planner::new(Params::default()).plan(&t, 0.0, 0.0, 3.0, &[]);
         assert!(plan.blocked_at.is_none());
         assert!(plan.max_offset < 1e-9, "pushed off the raceline by {:.2}", plan.max_offset);
+    }
+
+    #[test]
+    fn avoidance_path_curvature_is_drivable() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(1.5, 0.0));
+        let kmax = plan.wpnts.iter().map(|w| w.kappa_radpm.abs()).fold(0.0, f64::max);
+        // the circle itself is 1/6 1/m; a 0.3 m sidestep over ~1 m needs about 1.5 1/m, not grid spikes of 4+
+        assert!(kmax < 2.0, "curvature up to {kmax:.2} 1/m");
     }
 
     #[test]

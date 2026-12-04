@@ -58,11 +58,14 @@ fn main() -> NodeResult {
         w_near: f64_or(&y, "w_near", d.w_near),
         near_band: f64_or(&y, "near_band", d.near_band),
         w_prev: f64_or(&y, "w_prev", d.w_prev),
+        w_start: f64_or(&y, "w_start", d.w_start),
         smooth_window: i64_or(&y, "smooth_window", d.smooth_window as i64).max(1) as usize,
         a_lat_max: f64_or(&y, "a_lat_max", d.a_lat_max),
         a_brake: f64_or(&y, "a_brake", d.a_brake),
         stop_margin: f64_or(&y, "stop_margin", d.stop_margin),
         behind: f64_or(&y, "behind", d.behind),
+        kappa_span: i64_or(&y, "kappa_span", d.kappa_span as i64).max(1) as usize,
+        kappa_max: f64_or(&y, "kappa_max", d.kappa_max),
         front: f64_or(&y, "front", d.front),
         // "1,0.5,0": the margin factors tried in turn when no path gets through
         margin_steps: {

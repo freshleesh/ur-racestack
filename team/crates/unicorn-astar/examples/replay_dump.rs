@@ -23,7 +23,8 @@ fn main() {
         let plan = pl.plan(&track, cs, cd, sp, &pts);
         let ds: Vec<String> = plan.wpnts.iter().step_by(5).map(|w| format!("{:+.2}", w.d_m)).collect();
         if n % 5 == 0 || n + 1 == v["frames"].as_array().unwrap().len() {
-            println!("frame {n:2} s {cs:6.2} d {cd:+.3} cells {:3} off {:.2} conv {conv_ms:.2} ms | d: {}", plan.blocked_cells, plan.max_offset, ds.join(" "));
+            let (ki, km) = plan.wpnts.iter().enumerate().map(|(i, w)| (i, w.kappa_radpm.abs())).fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a });
+            println!("frame {n:2} s {cs:6.2} d {cd:+.3} cells {:3} off {:.2} |kappa| max {km:.2} at {ki} conv {conv_ms:.2} ms | d: {}", plan.blocked_cells, plan.max_offset, ds.join(" "));
         }
     }
 }
