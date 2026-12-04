@@ -40,9 +40,9 @@ Frenet frame (`s` along, `d` across, 0.10 x 0.04 m, 3-8 m ahead by speed); the c
 raceline (plus smoothness, a pull back onto the line at the horizon end, closeness to obstacles and to the last plan),
 so with a free track the path is the raceline. Raw lidar points inside the track are inflated by the car's half width +
 a margin as a teardrop (round at the point, tails narrowing along `s`: `tail_in` 0.6 m towards the car, `tail_out`
-0.3 m past it), so the path leaves and rejoins the line gradually. Points on the walls (within `wall_ignore` of the
-raceline's track width) and inside the car's own footprint are ignored; the raceline itself is always allowed (it has
-its own safety width). With nothing getting through, the margins shrink in steps (`margin_steps` 1, 0.5, 0); still
+0.3 m past it), so the path leaves and rejoins the line gradually. Points inside the car's own footprint are ignored. Wall points (within `wall_ignore` of the raceline's track
+width) are inflated too, as a circle (no tails) with a weaker proximity cost (`w_near_wall`), so a wall moved into
+the track pushes the path off it; the raceline's track width still bounds the band. With nothing getting through, the margins shrink in steps (`margin_steps` 1, 0.5, 0); still
 blocked, the path brakes to a stop before the block.
 
 Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`

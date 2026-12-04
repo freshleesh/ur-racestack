@@ -36,8 +36,13 @@ pub struct Params {
     pub tail_out: f64,
     /// Kept between the car's side and the track boundary [m].
     pub wall_margin: f64,
-    /// Lidar points closer than this to the track boundary are the walls, not obstacles [m].
+    /// Lidar points closer than this to the raceline's track boundary are walls [m]: inflated like obstacles (the car's
+    /// half width + margin) but as a circle without teardrop tails (a wall is a line; tails would close openings), and
+    /// their proximity cost is `w_near_wall` times the obstacles' (so the path does not leave the raceline at every
+    /// apex that runs close to a wall). Until 2026-12-04 walls were ignored and only the raceline's track width kept
+    /// the path off them; a wall moved into the track then blocked nothing.
     pub wall_ignore: f64,
+    pub w_near_wall: f64,
     /// An inflated cell is blocked only when at least this many points cover it (drops single noisy returns).
     pub min_points: usize,
     /// Largest lateral change per metre along the raceline (|dd/ds|).
@@ -93,6 +98,7 @@ impl Default for Params {
             tail_out: 0.3,
             wall_margin: 0.05,
             wall_ignore: 0.12,
+            w_near_wall: 0.3,
             min_points: 2,
             max_lateral_slope: 0.6,
             w_offset: 3.0,
@@ -310,15 +316,14 @@ impl Planner {
                 continue; // inside the car's own footprint
             }
             let (dl, dr, _) = track.at(s);
-            if d >= dl - p.wall_ignore || d <= -(dr - p.wall_ignore) {
-                continue; // a wall (or outside the track)
-            }
+            let wall = d >= dl - p.wall_ignore || d <= -(dr - p.wall_ignore);
+            let (tail_in, tail_out, near_w) = if wall { (0.0, 0.0, p.w_near_wall) } else { (p.tail_in, p.tail_out, 1.0) };
             let i0 = ((u - reach_back) / p.ds).floor().max(0.0) as usize;
             let i1 = (((u + reach_fwd) / p.ds).ceil().max(0.0) as usize).min(ns - 1);
             let j0 = ((d - r - p.near_band - d_lo) / p.dd).floor().max(0.0) as usize;
             let j1 = (((d + r + p.near_band - d_lo) / p.dd).ceil().max(0.0) as usize).min(nd - 1);
             for i in i0..=i1 {
-                let h = drop_half_width(i as f64 * p.ds - u, r, p.tail_in, p.tail_out, p.near_band);
+                let h = drop_half_width(i as f64 * p.ds - u, r, tail_in, tail_out, p.near_band);
                 if h.1 <= 0.0 {
                     continue;
                 }
@@ -327,7 +332,7 @@ impl Planner {
                     if ad <= h.0 {
                         count[idx(i, j)] = count[idx(i, j)].saturating_add(1);
                     } else if ad < h.1 {
-                        let pen = (h.1 - ad) / p.near_band;
+                        let pen = near_w * (h.1 - ad) / p.near_band;
                         if pen > near[idx(i, j)] {
                             near[idx(i, j)] = pen;
                         }
@@ -624,13 +629,25 @@ mod tests {
     }
 
     #[test]
-    fn wall_points_are_not_obstacles() {
+    fn walls_where_the_map_has_them_leave_the_raceline_alone() {
         let t = circle();
         let mut pl = Planner::new(Params::default());
         let walls: Vec<(f64, f64)> = (0..40).flat_map(|k| [(k as f64 * 0.1, 1.0), (k as f64 * 0.1, -1.0)]).collect();
         let plan = pl.plan(&t, 0.0, 0.0, 3.0, &walls);
-        assert_eq!(plan.blocked_cells, 0);
-        assert!(plan.max_offset < 1e-9);
+        assert!(plan.blocked_at.is_none());
+        assert!(plan.max_offset < 1e-9, "left the raceline by {:.2}", plan.max_offset);
+    }
+
+    #[test]
+    fn a_wall_too_close_to_the_raceline_pushes_the_path_off() {
+        // the map says 1 m to the left wall, the lidar sees it 0.25 m left of the raceline (moved in)
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let wall: Vec<(f64, f64)> = (0..60).map(|k| (k as f64 * 0.1, 0.25)).collect();
+        let plan = pl.plan(&t, 0.0, -0.1, 3.0, &wall);
+        assert!(plan.blocked_at.is_none());
+        let r = pl.params.half_width + pl.params.obstacle_margin;
+        assert!(plan.wpnts.iter().skip(5).all(|w| w.d_m <= 0.25 - r + 1e-6), "path within {r} of the wall");
     }
 
     #[test]

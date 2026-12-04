@@ -52,6 +52,7 @@ fn main() -> NodeResult {
         tail_out: f64_or(&y, "tail_out", d.tail_out),
         wall_margin: f64_or(&y, "wall_margin", d.wall_margin),
         wall_ignore: f64_or(&y, "wall_ignore", d.wall_ignore),
+        w_near_wall: f64_or(&y, "w_near_wall", d.w_near_wall),
         min_points: i64_or(&y, "min_points", d.min_points as i64).max(1) as usize,
         max_lateral_slope: f64_or(&y, "max_lateral_slope", d.max_lateral_slope),
         w_offset: f64_or(&y, "w_offset", d.w_offset),
