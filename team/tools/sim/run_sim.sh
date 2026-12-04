@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Laptop-only simulator: mock car + the REAL (patched) ackermann_to_vesc / vesc_to_odom
 # + the REAL unicorn_manager (yaml saving). Loopback-only ROS domain 66.
-#   laptop/sim/run_sim.sh            (Ctrl-C stops everything)
-# Then, in another terminal:  source laptop/sim/sim_env.sh && rviz2 -d laptop/sim/sim.rviz
+#   team/tools/sim/run_sim.sh            (Ctrl-C stops everything)
+# Then, in another terminal:  source team/tools/sim/sim_env.sh && rviz2 -d team/tools/sim/sim.rviz
 D="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$D/sim_env.sh"
 I="$D/../ros_deps/install/lib/vesc_ackermann"

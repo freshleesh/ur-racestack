@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make a racestack map folder from one of our map folders (2026-12-04).
 
-    python3 tools/raceline/to_racestack_map.py maps/map_1127_1959 <racestack>/cars/nuc14/maps
+    python3 team/tools/raceline/to_racestack_map.py team/maps/map_1127_1959 cars/nuc14/maps
 
 One folder then serves both stacks (ur-racestack docs/MAPS.md layout + ours):
   <map>.yaml, <map>.pgm          our grid/<map>.* (racestack: track, perception, planning, control read <map>.yaml)

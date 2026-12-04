@@ -1,0 +1,66 @@
+# Static transforms from base_link to every sensor frame.
+# Units: meters / radians. base_link = point on the FLOOR below the rear axle center
+# (REP-105: x forward, y left, z up).
+#
+# Calibration 2026-11-06 (GL-5 <-> Mid-360 scan matching, 2 stationary snapshots):
+#   Mid-360 floor plane : height 0.198-0.199 m, roll +0.64 deg, pitch +0.63-0.64 deg
+#   GL-5 vs Mid-360     : dx +0.085..0.088, dy +0.003..0.004, GL-5 0.140 m above floor,
+#                         yaw -0.91..-0.97 deg; 82-85 % of GL-5 points within 4 cm (mean 0.7 cm)
+# ASSUMPTIONS (matching only gives the sensors relative to each other and the floor):
+#   - gl5_laser x/y = old 2D-LiDAR mount (0.27, 0.0) from the rear axle  -> MEASURE to confirm
+#   - yaw reference = Mid-360 forward (Mid-360 yaw 0)
+#   - GL-5 roll/pitch = 0 (scan plane parallel to the floor)
+#
+# IMU calibration 2026-11-06 (bags ~/bags/imu_calib/static_180457 + rotate_180643, hand rotation on 3 axes):
+#   imu_link (MicroStrain): roll/pitch from its own static gravity (floor = level), yaw from gyro
+#                           alignment to the Mid-360 IMU -> mounted BACKWARDS (yaw 177.4 deg).
+#                           time offset vs Mid-360 IMU +2.5 ms, gyro fit residual 3.7 %
+#   vesc_imu              : rotation from gyro alignment to the MicroStrain (yaw 90.2 deg, matches the
+#                           old stack's +90). time offset -5 ms. Its accelerometer reads 4.4 deg off
+#                           vertical at rest -> do not trust VESC accel for tilt.
+#   Mid-360 internal IMU  : its gravity is 1.5 deg off the LiDAR floor normal (accel bias or IMU/LiDAR
+#                           misalignment); not used for roll/pitch.
+# TIME OFFSETS vs MicroStrain stamps (true = stamp + offset; 0.5 ms search, same rotate bag):
+#   GL-5 /scan     -33.4 ms (scan centre) -> corrected in the driver; header = first beam
+#                  (receive - 42.8 ms), time_increment 12.5 us in index order (gl5.yaml)
+#   Mid-360 (IMU + LiDAR share the device clock)  -2.3 ms  -> not corrected in the driver;
+#                  per-point timestamps are on the same clock. For MicroStrain-based deskew,
+#                  shift Mid-360 point times by -2.3 ms (or MicroStrain by +2.3 ms).
+#   VESC IMU        -6.1 ms  -> not corrected (polled at 50 Hz, jittery; do not use for timing)
+# POSITIONS (rotation-only calibration cannot give these):
+#   imu_link: on top of the GL-5 -> x/y = GL-5, z 0.18 = APPROXIMATE (GL-5 top) -> MEASURE
+#   vesc_imu: position NOT measured (0, 0, 0)
+#
+# RECALIBRATION 2026-11-21 (Mid-360 lowered, MicroStrain remounted UPSIDE DOWN; GL-5 unchanged).
+#   Bag /media/nuc4/T7/bag/2026_11/rec_1121_1305 (49 s driving, still at 0-0.7 s and 47.7-49.2 s).
+#   GL-5 kept as the reference (same pose) so base_link, maps and other calibrations stay valid.
+#   Mid-360: floor plane + GL-5 scan matching (tools/calib/calibrate.py) on both still moments:
+#            height 0.172/0.173 m, roll +0.59/+0.29 deg, pitch +0.26/+0.19 deg (averaged),
+#            GL-5 in Mid-360 frame dx +0.080/+0.081, dy -0.005/-0.003, yaw +0.08/-0.24 deg,
+#            96 % of GL-5 points within 4 cm (mean 0.8 cm). Mid-360 yaw in base -0.86 deg.
+#   MicroStrain: tilt from gyro alignment to the Mid-360 IMU (gravity agrees within 0.4 deg at both
+#            still moments); yaw from horizontal acceleration while driving (gyro excitation was
+#            mostly yaw) -2.2 deg correction, 2-sigma +-0.4 deg. R_livox<-imu rpy (179.2, 1.0, 177.4) deg
+#            -> base roll 178.8 deg (upside down), heading unchanged vs 11-06. Time offset +3.5 ms.
+#            Position (z 0.18) NOT re-measured after the remount.
+parent: base_link
+transforms:
+# 2026-11-27 21:40 GL-5 is 13 cm IN FRONT OF base_link (user), x = 0.130. (21:10 entry x 0.400 was a misreading:
+#   rec_1127_2115/2124 showed course-heading = -0.32*kappa, i.e. locest base_link ~0.27-0.32 m behind the rear axle.)
+# 2026-11-27 21:45 GL-5 yaw -0.0164 -> +0.0150 (+1.8 deg): rec_1127_2130 course - locest heading = -1.80 deg constant (fit with kappa, a_y)
+# 2026-12-04 GL-5 at x 0.270 from base_link (user; was 0.130). Yaw kept.
+  gl5_laser:   {x: 0.270, y: 0.000,  z: 0.140, roll: 0.0,    pitch: 0.0,     yaw: 0.0150}
+  livox_frame: {x: 0.189, y: 0.005,  z: 0.173, roll: 0.0077, pitch: 0.0040,  yaw: -0.0150}
+# IMU remount 2026-11-27 (MicroStrain turned 90 deg in pitch): from bag rec_1127_1959 (still 1 s + 65 s drive)
+#   imu +y = up (gravity 9.80 on y; gyro_y = VESC gyro z, corr 0.999, gain 1.00), imu -x = forward (corr with
+#   d(speed)/dt -0.82), imu +z = left (corr with v*yawrate +0.91). roll/pitch refined with the still gravity.
+#   yaw kept nominal (180 deg): the slow bag (max 0.9 m/s) can't fix the mount yaw (-8 deg estimate, unreliable).
+#   Old (upside down) mount: roll 3.1201, pitch 0.0134, yaw 3.0816. Position not re-measured.
+# 2026-11-27 21:10 IMU turned 180 deg in roll (user): R_new = Rx(180) R_old -> imu +y = DOWN, imu -z = left.
+#   was roll 1.5728, pitch 0.0051, yaw 3.1416. Position kept (x 0.270) - if the IMU sits on the GL-5 it moved too.
+# 2026-12-04 MicroStrain remounted at the GL-5's position (user), imu +y = up again: bag sensor_check__dec_4 (still 0-2 s and
+#   24-28 s, driving 2-24 s up to 2 m/s). Gravity -> roll/pitch; horizontal acceleration vs wheel dv/dt (corr 0.76) and
+#   v*yaw rate (corr 0.88) -> yaw. Yaw axis checked against scan-to-scan rotation (same sign on every turn, |gyro| 0.95-1.14x).
+#   base x = imu -x, base y = imu +z, base z = imu +y (about 3 deg tilt). Was roll -1.5688, pitch -0.0051, yaw 3.1416 at x 0.270 z 0.180.
+  imu_link:    {x: 0.270, y: 0.000,  z: 0.140, roll: 1.5157, pitch: -0.0610, yaw: 3.1081}
+  vesc_imu:    {x: 0.0,   y: 0.0,    z: 0.0,   roll: 0.0166, pitch: -0.0143, yaw: 1.5748}

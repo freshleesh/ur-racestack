@@ -5,8 +5,7 @@ Model (tiremodel.py D_sat, ground speed): wheel = atan(L k) + D a_y / (1 - (a_y/
 """
 import csv, os, sys
 import numpy as np
-sys.path.insert(0, os.path.expanduser('~/.config/Claude/scratch-workspaces/df18d750-4ce8-49b3-b148-0bb2c5797ee4/'
-                '480dd2d3-03fb-44fc-ab9d-1461bd38f507/scratch-2026-11-06-7370a4/laptop/loc_data/curvemap'))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'loc_data', 'curvemap'))
 from ffstats import read  # noqa: E402
 from plantdata import load  # noqa: E402
 

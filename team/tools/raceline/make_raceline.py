@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Global raceline for a map folder with the old stack's gb_optimizer (offline, no ROS graph).
 
-    python3 ~/unicorn_ws/tools/raceline/make_raceline.py <map> --prepare    # 1. mask to paint
+    python3 team/tools/raceline/make_raceline.py <map> --prepare    # 1. mask to paint
     (paint maps/<map>/raceline/track_mask.png: white = drivable track, black = everything else)
-    python3 ~/unicorn_ws/tools/raceline/make_raceline.py <map>              # 2. raceline from the mask
+    python3 team/tools/raceline/make_raceline.py <map>              # 2. raceline from the mask
         [--safety-width 0.8] [--reverse] [--plot]
 
 Input : maps/<map>/grid/<map>.pgm/.yaml (2D grid in the map frame) and a driven trajectory
@@ -42,7 +42,7 @@ from PIL import Image  # noqa: E402
 from scipy.ndimage import binary_dilation  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-WS = os.environ.get('UNICORN_WS', os.path.expanduser('~/unicorn_ws'))
+WS = os.environ.get('UNICORN_TEAM', os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')))   # team/ of ur-racestack (was ~/unicorn_ws)
 
 
 # ---------------------------------------------------------------- f110_msgs stand-ins

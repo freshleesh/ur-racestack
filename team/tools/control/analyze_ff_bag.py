@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Analyse an ff_controller driving bag against the map's raceline.
 
-    python3 ~/unicorn_ws/tools/control/analyze_ff_bag.py <bag_dir> <map> [--out <dir>]
+    python3 team/tools/control/analyze_ff_bag.py <bag_dir> <map> [--out <dir>]
 
 Uses bag receive times (all topics share the car clock). Reports:
   - steering response: pure delay + first-order lag fit  r = g * LP_T(v tan(delta(t - td)) / L)
@@ -20,8 +20,8 @@ import yaml
 from rclpy.serialization import deserialize_message
 from rosidl_runtime_py.utilities import get_message
 
-WS = os.environ.get('UNICORN_WS', os.path.expanduser('~/unicorn_ws'))
-sys.path.insert(0, os.path.join(WS, 'src', 'unicorn_control'))
+WS = os.environ.get('UNICORN_TEAM', os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')))   # team/ of ur-racestack (was ~/unicorn_ws)
+sys.path.insert(0, os.path.join(WS, 'ros', 'unicorn_control'))
 from unicorn_control.ff_core import Raceline, wrap  # noqa: E402
 
 
@@ -65,7 +65,7 @@ def main():
     a = ap.parse_args()
     out_dir = a.out or os.path.join(WS, 'maps', a.map, 'raceline')
     line = Raceline(os.path.join(WS, 'maps', a.map, 'raceline', 'raceline.csv'))
-    imu_tf = yaml.safe_load(open(os.path.join(WS, 'src/unicorn_bringup/config/sensors_tf.yaml')))['transforms']['imu_link']
+    imu_tf = yaml.safe_load(open(os.path.join(WS, 'config', 'sensors_tf.yaml')))['transforms']['imu_link']
     Rb = rpy(imu_tf['roll'], imu_tf['pitch'], imu_tf['yaw'])
 
     D = read(a.bag, ['/vesc/ackermann_cmd', '/vesc/odom', '/microstrain/imu/data', '/car_state/odom', '/locest/odometry'])

@@ -2,7 +2,7 @@
 
     ros2 launch unicorn_control ff_controller.launch.py map:=map_1121_1425 [speed_scale:=0.3] [v_max:=2.0]
 
-Raceline: ~/unicorn_ws/maps/<map>/raceline/raceline.csv (tools/raceline/make_raceline.py).
+Raceline: <maps_root>/<map>/raceline/raceline.csv (team/tools/raceline/make_raceline.py); in racestack the nuc14 manifest passes raceline:=cars/nuc14/maps/<map>/raceline/raceline.csv.
 """
 import os
 

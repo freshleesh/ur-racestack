@@ -103,7 +103,7 @@ Measured offline on the 2026-11-28 to 2026-12-02 bags:
   - `ff_controller` currently uses `/vesc/odom`.
 - **Small steps**: the pose can still move by a few cm (rarely up to ~8 cm) when the map alignment corrects itself.
   A controller should filter its error terms rather than differentiate the raw pose.
-- **`base_link`**: defined in `src/unicorn_bringup/config/sensors_tf.yaml`; the GL-5 is 0.13 m ahead of it.
+- **`base_link`**: defined in `team/config/sensors_tf.yaml` (our stack) / `cars/nuc14/sensors/tf.launch.xml` (racestack); the GL-5 is 0.27 m ahead of it (2026-12-04).
 - **Obstacles**: read `/obstacles/tracks` and convert each `(x, y)` to raceline coordinates `(s, d)` with the
   raceline points.
   - Velocities are noisy: a standing obstacle shows up to ~0.3 m/s, because the visible part of it changes while the

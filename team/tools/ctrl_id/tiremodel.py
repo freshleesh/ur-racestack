@@ -25,8 +25,7 @@ TV = np.array([1.5, 2.25, 2.75, 3.25, 3.75, 4.5, 6.0]); TA = np.array([0.5, 1.5,
 
 
 import os
-RUNS = os.environ.get('CURVE_RUNS', os.path.expanduser('~/.config/Claude/scratch-workspaces/df18d750-4ce8-49b3-b148-0bb2c5797ee4/'
-                      '480dd2d3-03fb-44fc-ab9d-1461bd38f507/scratch-2026-11-06-7370a4/laptop/loc_data/curvemap/runs'))
+RUNS = os.environ.get('CURVE_RUNS', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'loc_data', 'curvemap', 'runs'))
 VSRC = os.environ.get('VSRC', 'wheel')        # wheel | pose: ground speed from the locest (curve map) replay poses
 
 

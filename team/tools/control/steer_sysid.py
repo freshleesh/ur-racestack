@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Steering delay tau and steering gain g from a driving bag (for the ff controller).
 
-    python3 ~/unicorn_ws/tools/control/steer_sysid.py <bag_dir> [--vmin 0.8] [--save <yaml>]
+    python3 team/tools/control/steer_sysid.py <bag_dir> [--vmin 0.8] [--save <yaml>]
 
 Model (kinematic bicycle with a gain):  r(t) = g * v(t) * tan(delta_cmd(t - tau)) / L
   delta_cmd : /vesc/ackermann_cmd drive.steering_angle   (what the controller asks for)
   v         : /vesc/odom twist.linear.x                  (wheel speed)
   r         : MicroStrain /microstrain/imu/data angular velocity, rotated into base_link
-              (imu_link rotation from src/unicorn_bringup/config/sensors_tf.yaml)
+              (imu_link rotation from team/config/sensors_tf.yaml)
 tau = shift that maximizes the fit, g = least squares slope at that shift (only |v| > vmin and
 moving samples). g > 1: the car turns tighter than the commanded angle (steering calibration /
 servo), g < 1: understeer. Also prints g per |lateral acceleration| bin (MAP-style table).
@@ -22,7 +22,7 @@ import yaml
 from rclpy.serialization import deserialize_message
 from rosidl_runtime_py.utilities import get_message
 
-WS = os.environ.get('UNICORN_WS', os.path.expanduser('~/unicorn_ws'))
+WS = os.environ.get('UNICORN_TEAM', os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')))   # team/ of ur-racestack (was ~/unicorn_ws)
 
 
 def rpy_matrix(r, p, y):
@@ -54,7 +54,7 @@ def main():
     ap.add_argument('--save', help='write tau/g to this yaml')
     a = ap.parse_args()
 
-    tf = yaml.safe_load(open(os.path.join(WS, 'src/unicorn_bringup/config/sensors_tf.yaml')))
+    tf = yaml.safe_load(open(os.path.join(WS, 'config', 'sensors_tf.yaml')))
     imu = tf['transforms']['imu_link']
     R =rpy_matrix(imu['roll'], imu['pitch'], imu['yaw'])     # base <- imu
 

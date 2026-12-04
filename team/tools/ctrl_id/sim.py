@@ -134,8 +134,7 @@ def summary(t, s, e, sat=None, skip_laps=1):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, os.path.expanduser('~/.config/Claude/scratch-workspaces/df18d750-4ce8-49b3-b148-0bb2c5797ee4/'
-                    '480dd2d3-03fb-44fc-ab9d-1461bd38f507/scratch-2026-11-06-7370a4/laptop/loc_data/curvemap'))
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'loc_data', 'curvemap'))
     from ffstats import read
     from plantdata import load
     old = ctrl_cfg(ff_preview=0.15, learn_delay=0.14)             # the config of the 11-27/28 runs

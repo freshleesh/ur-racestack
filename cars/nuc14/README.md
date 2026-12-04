@@ -23,8 +23,8 @@ care which one runs.
 | Localization | 2D SLAM (`slam_node`) | locest (curve map + lidar-odometry submap) | `/car_state/odom`, TF `map -> base_link`, `/map` |
 | Controller | L1 (`controller_manager`, follows `/behavior_strategy`) | ff_controller (follows the map's raceline) | `/vesc/high_level/ackermann_cmd` |
 
-Our blocks need `~/racestack/ur27/src/{locest_ros,unicorn_control}` (copies of unicorn-racing-2027/src) and
-`cars/nuc14/build_ours.sh` once; `ur_pit.sh` sources the result.
+Our blocks are `team/ros/` of this repository ([team/README.md](../../team/README.md)); `cars/nuc14/build_ours.sh`
+builds them (and `overlay/`) once after a pull, and `ur_pit.sh` sources the result.
 
 ## Drive gate and the ELRS arbiter
 
@@ -44,8 +44,7 @@ ESTOP the VESC ignores the computer anyway. `max_auto_speed` starts at 1.0 m/s.
 ## Maps
 
 `maps/<map>/` serves both stacks: racestack's files (`<map>.yaml/.pgm`, `global_waypoints.json`, sector files) and
-ours (`locest/curves.npz`, `raceline/raceline.csv`, `grid/`). Made from an unicorn-racing-2027 map folder with
-`tools/raceline/to_racestack_map.py` of that repository.
+ours (`locest/curves.npz`, `raceline/raceline.csv`, `grid/`). Made from a `team/maps/` folder with `team/tools/raceline/to_racestack_map.py`.
 
 ## Files
 

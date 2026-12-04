@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Speed profile for a raceline: friction ellipse + track-width cap + braking/accel limits.
 
-    python3 ~/unicorn_ws/tools/raceline/speed_profile.py <map> [options]
+    python3 team/tools/raceline/speed_profile.py <map> [options]
 
 Rewrites vx_mps / ax_mps2 in maps/<map>/raceline/raceline.csv (gb_optimizer's own profile is kept in
 raceline_gb.csv on the first run) and writes speed_profile.png + speed_profile.yaml (the settings).
@@ -40,7 +40,7 @@ import shutil
 import numpy as np
 import yaml
 
-WS = os.environ.get('UNICORN_WS', os.path.expanduser('~/unicorn_ws'))
+WS = os.environ.get('UNICORN_TEAM', os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')))   # team/ of ur-racestack (was ~/unicorn_ws)
 COLS = ['s_m', 'x_m', 'y_m', 'psi_rad', 'kappa_radpm', 'vx_mps', 'ax_mps2', 'd_left', 'd_right']
 
 

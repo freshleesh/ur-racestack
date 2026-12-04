@@ -13,7 +13,7 @@ Bag recipe (2026-11-06): static 30 s on a flat floor; then lift the car and rota
 (3 s still, yaw x5, pitch x5, roll x5, mixed 10 s, 3 s still). Topics:
 /microstrain/imu/data /microstrain/imu/data_raw /livox/imu /vesc/sensors/imu/raw /vesc/sensors/imu /livox/lidar /scan /tf_static
 
-Results are written by hand into `src/unicorn_bringup/config/sensors_tf.yaml` and `gl5.yaml`.
+Results are written by hand into `team/config/sensors_tf.yaml (our stack) and cars/nuc14/sensors/tf.launch.xml (racestack)` and `gl5.yaml`.
 
 ## Deskew timing checks
 
