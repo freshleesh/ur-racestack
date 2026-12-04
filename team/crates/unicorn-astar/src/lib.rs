@@ -248,6 +248,48 @@ impl Track {
     }
 }
 
+/// Lidar points remembered in the map frame (cells of `cell` m) for `keep` s after they were last seen, so an obstacle
+/// beside or behind the car, out of the lidar's view, still shapes the path (2026-12-04, the user's idea; independent of
+/// the localization block). A cell counts once it was seen in `min_hits` scans (single noisy returns do not stay).
+/// Each cell keeps its Frenet `(s, d)` from when it was seen (`clear` when the raceline changes).
+#[derive(Debug, Default)]
+pub struct PointMemory {
+    pub cell: f64,
+    pub keep: f64,
+    pub min_hits: u32,
+    cells: std::collections::HashMap<(i64, i64), (f64, u32, f64, f64)>, // last seen, scans seen in, s, d
+}
+
+impl PointMemory {
+    pub fn new(cell: f64, keep: f64, min_hits: u32) -> Self {
+        Self { cell: cell.max(0.01), keep, min_hits, cells: Default::default() }
+    }
+    pub fn clear(&mut self) {
+        self.cells.clear();
+    }
+    /// A point of the scan at time `t`, map `(x, y)`, Frenet `(s, d)`.
+    pub fn add(&mut self, t: f64, x: f64, y: f64, s: f64, d: f64) {
+        let k = ((x / self.cell).floor() as i64, (y / self.cell).floor() as i64);
+        let e = self.cells.entry(k).or_insert((f64::NEG_INFINITY, 0, s, d));
+        if t > e.0 {
+            e.1 += 1;
+        }
+        *e = (t, e.1, s, d);
+    }
+    /// Remembered cells not seen in the scan at `t` (those are in it already), after dropping the expired ones.
+    pub fn remembered(&mut self, t: f64) -> Vec<(f64, f64)> {
+        let keep = self.keep;
+        self.cells.retain(|_, e| t - e.0 <= keep);
+        self.cells.values().filter(|e| e.0 < t && e.1 >= self.min_hits).map(|e| (e.2, e.3)).collect()
+    }
+    pub fn len(&self) -> usize {
+        self.cells.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Plan {
     /// The local path from the car on, as racestack waypoints (`s_m` along the raceline, `d_m` its offset).
@@ -383,7 +425,9 @@ impl Planner {
         let mut near = vec![0.0f64; ns * nd];
         for &(s, d) in points {
             let u = track.ahead(s, car_s);
-            if u < -p.behind || u > horizon + reach_back {
+            // behind the car as far as a passed obstacle's exit tail still reaches ahead of it: dropping it at
+            // `behind` cut the tail and the path jumped back to the line (2026-12-04, the user's finding)
+            if u < -p.behind.max(p.tail_out + band) || u > horizon + reach_back {
                 continue;
             }
             if u < p.front && (d - car_d).abs() < p.half_width {
@@ -1064,6 +1108,28 @@ mod tests {
         assert!(w.last().unwrap().d_m.abs() < 1e-3);
         let extra = w.iter().map(|p| (p.kappa_radpm - 1.0 / 6.0).abs()).fold(0.0, f64::max);
         assert!(extra * 16.0 < 3.0, "lateral acceleration {:.2}", extra * 16.0);
+    }
+
+    #[test]
+    fn memory_keeps_seen_points_then_forgets() {
+        let mut m = PointMemory::new(0.05, 1.5, 2);
+        m.add(0.0, 1.0, 1.0, 3.0, 0.1);
+        m.add(0.0, 1.01, 1.01, 3.0, 0.1); // same scan, same cell: one hit
+        assert!(m.remembered(0.1).is_empty(), "one scan is not enough");
+        m.add(0.1, 1.0, 1.0, 3.0, 0.1);
+        assert_eq!(m.remembered(0.1).len(), 0, "seen in this scan: not repeated");
+        assert_eq!(m.remembered(1.0), vec![(3.0, 0.1)]);
+        assert!(m.remembered(1.7).is_empty() && m.is_empty());
+    }
+
+    #[test]
+    fn a_passed_obstacle_still_shapes_the_way_back() {
+        // the obstacle 0.4 m behind the car: its exit tail still reaches ahead, the path must not jump onto the line
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 4.4, -0.35, 4.0, &obstacle(4.0, 0.0));
+        let d_near = plan.wpnts[3].d_m;
+        assert!(d_near < -0.25, "path at 0.3 m: d {d_near:.3}");
     }
 
     #[test]

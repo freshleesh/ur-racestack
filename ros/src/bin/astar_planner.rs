@@ -21,7 +21,7 @@ use r2r::{Clock, ClockType, QosProfile};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
-use unicorn_astar::{Params, Planner, Track};
+use unicorn_astar::{Params, Planner, PointMemory, Track};
 use unicorn_core::msgs::BehaviorStrategy as CoreStrategy;
 use unicorn_nodes::node_util::{f64_or, i64_or, now, on_msg, str_or};
 use unicorn_nodes::{convert, params_to_yaml, sensor_qos, spin, tf, yaw_from_quat, NodeResult};
@@ -33,6 +33,7 @@ struct State {
     seed_s: Option<f64>,
     tf: tf::Buffer,
     planner: Planner,
+    memory: PointMemory,
 }
 
 fn main() -> NodeResult {
@@ -100,6 +101,11 @@ fn main() -> NodeResult {
         car: None,
         seed_s: None,
         tf: tf::Buffer::default(),
+        memory: PointMemory::new(
+            f64_or(&y, "memory_cell", 0.05),
+            f64_or(&y, "memory_time", 1.5),
+            i64_or(&y, "memory_min_hits", 2).max(1) as u32,
+        ),
         planner: {
             let mut pl = Planner::new(params);
             pl.export_grid = true;
@@ -127,6 +133,7 @@ fn main() -> NodeResult {
                 st.n_wpnts = m.wpnts.len();
                 st.track = Some(t);
                 st.seed_s = None;
+                st.memory.clear();
             }
             Err(e) => r2r::log_error!(&lg, "raceline refused: {e}"),
         }
@@ -161,6 +168,7 @@ fn main() -> NodeResult {
         let (sn, cs) = lp[2].sin_cos();
         let rmax = f64::from(m.range_max).min(range_max);
         let mut pts = Vec::with_capacity(m.ranges.len() / 2);
+        let mut mem_in = Vec::with_capacity(m.ranges.len() / 2);
         for (k, &r) in m.ranges.iter().enumerate() {
             let r = f64::from(r);
             if !(r.is_finite() && r > f64::from(m.range_min).max(0.05) && r < rmax) {
@@ -171,8 +179,14 @@ fn main() -> NodeResult {
             let (x, y) = (lp[0] + cs * bx - sn * by, lp[1] + sn * bx + cs * by);
             // nearest raceline point over the whole line: seeding with the previous beam fails where the scan jumps to
             // another wall, and the seeded projection then puts far walls onto the raceline (phantom obstacles)
-            pts.push(track.frenet(x, y));
+            let (ps, pd) = track.frenet(x, y);
+            pts.push((ps, pd));
+            mem_in.push((x, y, ps, pd));
         }
+        for (x, y, ps, pd) in mem_in {
+            st.memory.add(t_scan, x, y, ps, pd);
+        }
+        pts.extend(st.memory.remembered(t_scan));
         let plan = st.planner.plan_from(track, car_s, car_d, Some(yaw), v, &pts);
         let (t_now, _) = now(&mut c.borrow_mut());
         let strategy = CoreStrategy {
