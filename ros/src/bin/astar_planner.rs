@@ -50,6 +50,8 @@ fn main() -> NodeResult {
         obstacle_margin: f64_or(&y, "obstacle_margin", d.obstacle_margin),
         tail_in: f64_or(&y, "tail_in", d.tail_in),
         tail_out: f64_or(&y, "tail_out", d.tail_out),
+        tail_time_in: f64_or(&y, "tail_time_in", d.tail_time_in),
+        tail_time_out: f64_or(&y, "tail_time_out", d.tail_time_out),
         wall_margin: f64_or(&y, "wall_margin", d.wall_margin),
         wall_ignore: f64_or(&y, "wall_ignore", d.wall_ignore),
         w_near_wall: f64_or(&y, "w_near_wall", d.w_near_wall),

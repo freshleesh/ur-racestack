@@ -34,6 +34,11 @@ pub struct Params {
     /// 0 and 0 = a circle.
     pub tail_in: f64,
     pub tail_out: f64,
+    /// The tails grow with speed: at least `speed * tail_time_in` / `speed * tail_time_out` [s] (2026-12-04,
+    /// bag_1796386713: 0.3 m tails at 4 m/s left the line and came back within 1 m, the feed-forward swung from full
+    /// right to full left lock).
+    pub tail_time_in: f64,
+    pub tail_time_out: f64,
     /// Kept between the car's side and the track boundary [m].
     pub wall_margin: f64,
     /// Lidar points closer than this to the raceline's track boundary are walls [m]: inflated like obstacles (the car's
@@ -96,6 +101,8 @@ impl Default for Params {
             obstacle_margin: 0.08,
             tail_in: 0.6,
             tail_out: 0.3,
+            tail_time_in: 0.4,
+            tail_time_out: 0.3,
             wall_margin: 0.05,
             wall_ignore: 0.12,
             w_near_wall: 0.3,
@@ -290,7 +297,10 @@ impl Planner {
 
     /// One search with the margins of `p`; returns the plan and its `(s, d)` for `w_prev`.
     fn plan_once(&self, p: &Params, track: &Track, car_s: f64, car_d: f64, v: f64, points: &[(f64, f64)]) -> (Plan, Vec<(f64, f64)>) {
-        let p = p.clone();
+        let mut p = p.clone();
+        let va = v.abs();
+        p.tail_in = p.tail_in.max(va * p.tail_time_in);
+        p.tail_out = p.tail_out.max(va * p.tail_time_out);
         let horizon = (v.abs() * p.horizon_time).clamp(p.horizon_min, p.horizon_max);
         let ns = (horizon / p.ds).ceil() as usize + 1; // columns 0 ..= ns-1, column 0 = the car
         // lateral bounds of the car's centre in each column, and the grid rows covering all of them
@@ -509,6 +519,13 @@ impl Planner {
                 ax_mps2: 0.0,
             });
         }
+        // brake in time for the slower points ahead (the a_lat cap of an avoidance bend, a block): the controller reads
+        // the speed only a little ahead and could not slow down from the raceline speed within the bend
+        for k in (0..n.saturating_sub(1)).rev() {
+            let next = wpnts[k + 1].vx_mps;
+            let step = (s[k + 1] - s[k]).abs();
+            wpnts[k].vx_mps = wpnts[k].vx_mps.min((next * next + 2.0 * p.a_brake * step).sqrt());
+        }
         let prev = s.iter().zip(&d).map(|(&s, &d)| (track.wrap(s), d)).collect();
         (
             Plan {
@@ -712,7 +729,9 @@ mod tests {
         let wall: Vec<(f64, f64)> = (0..=40).map(|k| (2.0, -0.85 + k as f64 * 0.0425)).collect();
         let plan = pl.plan(&t, 0.0, 0.0, 3.0, &wall);
         let b = plan.blocked_at.expect("must be blocked");
-        assert!(b < 2.0 && b > 1.5, "blocked at {b}");
+        // the teardrop's approach tail (at least 3 m/s * tail_time_in) blocks before the line itself
+        let tail = pl.params.tail_in.max(3.0 * pl.params.tail_time_in);
+        assert!(b < 2.0 && b > 2.0 - tail - 0.1, "blocked at {b}");
         let v_end = plan.wpnts.last().unwrap().vx_mps;
         assert!(v_end < 0.5, "still {v_end} m/s at the block");
     }
@@ -741,13 +760,32 @@ mod tests {
     fn teardrop_leaves_the_line_earlier_than_a_circle() {
         let t = circle();
         let first_off = |tail_in: f64, tail_out: f64| {
-            let mut pl = Planner::new(Params { tail_in, tail_out, ..Params::default() });
+            let mut pl = Planner::new(Params { tail_in, tail_out, tail_time_in: 0.0, tail_time_out: 0.0, ..Params::default() });
             let plan = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(2.5, 0.0));
             assert!(plan.blocked_at.is_none());
             plan.wpnts.iter().find(|w| w.d_m.abs() > 0.02).map(|w| w.s_m).unwrap()
         };
         let (c, drop) = (first_off(0.0, 0.0), first_off(0.6, 0.3));
         assert!(drop < c, "teardrop leaves at s {drop:.2}, circle at {c:.2}");
+    }
+
+    #[test]
+    fn faster_avoids_more_gently_and_brakes_before_the_bend() {
+        // bag_1796386713: at 4 m/s the path left the line and came back within 1 m, ff swung full right to full left
+        let t = circle();
+        let worst = |v: f64| {
+            let mut pl = Planner::new(Params::default());
+            let plan = pl.plan(&t, 2.0, 0.0, v, &obstacle(4.5, 0.0));
+            assert!(plan.blocked_at.is_none() && plan.max_offset > 0.2, "v {v}: blocked {:?} offset {}", plan.blocked_at, plan.max_offset);
+            let k = plan.wpnts.iter().map(|w| (w.kappa_radpm - 1.0 / 6.0).abs()).fold(0.0, f64::max);
+            // the speed may only drop as fast as a_brake allows
+            for w in plan.wpnts.windows(2) {
+                assert!(w[0].vx_mps * w[0].vx_mps - w[1].vx_mps * w[1].vx_mps <= 2.0 * 3.0 * 0.1 + 1e-6);
+            }
+            k
+        };
+        let (slow, fast) = (worst(1.5), worst(4.0));
+        assert!(fast < 0.6 * slow, "extra curvature {fast:.2} at 4 m/s vs {slow:.2} at 1.5 m/s");
     }
 
     #[test]
