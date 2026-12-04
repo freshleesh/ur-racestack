@@ -292,6 +292,8 @@ impl PointMemory {
 
 #[derive(Debug, Clone, Default)]
 pub struct Plan {
+    /// Per column: the A* path's d and the corridor `(lo, hi)` the smoothing used (debugging).
+    pub corridor: Vec<(f64, f64, f64)>,
     /// The local path from the car on, as racestack waypoints (`s_m` along the raceline, `d_m` its offset).
     pub wpnts: Vec<Wpnt>,
     /// Distance ahead of the car [m] of the first column no path gets through, if any.
@@ -599,6 +601,19 @@ impl Planner {
             lo[k] = d_of(a);
             hi[k] = d_of(b);
         }
+        // a funnel from the car into the corridor at the largest lateral slope: a car standing inside the inflation (beside a
+        // wall, just past an obstacle) had a corridor starting 0.8 m away in the next column, and the forced jump changed
+        // shape with every flicker of its edge, 8 cm at 1 m ahead (astarbug, 2026-12-05)
+        for k in 1..n {
+            let reach = p.max_lateral_slope * k as f64 * p.ds;
+            if car_d + reach < lo[k] {
+                lo[k] = car_d + reach;
+            } else if car_d - reach > hi[k] {
+                hi[k] = car_d - reach;
+            } else {
+                continue;
+            }
+        }
         // the path starts at the car, in its direction: the A* may start anywhere in the car's column (w_start), but a
         // path that starts on the raceline while the car is still beside it (just past an obstacle) gave ff a 0.4 m
         // step and full lock for 1.5 s (bag_1796389426, 2026-12-04)
@@ -685,6 +700,7 @@ impl Planner {
         let prev = s.iter().zip(&d).map(|(&s, &d)| (track.wrap(s), d)).collect();
         (
             Plan {
+                corridor: raw.iter().zip(lo.iter().zip(&hi)).map(|(&r, (&l, &h))| (r, l, h)).collect(),
                 max_offset: d.iter().fold(0.0, |m: f64, v| m.max(v.abs())),
                 wpnts,
                 blocked_at,
