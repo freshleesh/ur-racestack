@@ -36,6 +36,12 @@ class CurveParams(Params):
     # drove its steadiest laps at ~5.5 s (8.5-8.6 s laps); earlier (wheel LO, fast alignment) 1 s was needed because
     two_sub_T: float = 5.0       # (history:) at 3 s the local map spans 15 m at 5 m/s and
                                  # smeared; rec_1202_1844 fit 0.55 at 3 s vs 0.68 at 1 s, 0.78 vs 0.62 above 3.5 m/s) (with two_from_lo: the LO local map length; live from the RViz System panel)
+    # [m] submap by distance driven instead of time (2026-12-05, the user's choice): the local map holds the scans of
+    # the last two_sub_L metres of the path, whatever the speed. Standing still adds no frames (no growth, nothing ages
+    # out). 0 = by time (two_sub_T). Offline scan fit (<5 cm, moving) rec_1202_2013 / rec_1202_2102: 5 s 0.411 / 0.474,
+    # 7 m 0.474 / 0.483, 10 m 0.447 / 0.521, 15 m 0.439 / 0.485; above 3.5 m/s 10 and 15 m fell to 0.25 on 2013, 7 m was
+    # never below 5 s in any speed band.
+    two_sub_L: float = 7.0
     two_vox: float = 0.05        # [m]
     # how fast map <- odom may move. 2026-12-02 (1 s submap, LO without wheel): 0.02 m/sqrt(s), 0.5 deg/sqrt(s) cut the
     # largest output step over 6 bags 21 -> 8.5 cm (p99.9 10.3 -> 4.5 cm) at the same fit (1350/1657 0.879/0.882 vs

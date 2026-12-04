@@ -31,7 +31,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from locest_ros.estimator import se2, wrap
-from locest_ros.lo import LidarOdom, pose_of
+from locest_ros.lo import LidarOdom, keep_window, pose_of
 
 
 class TwoStage:
@@ -95,6 +95,7 @@ class TwoStage:
             d, C = self.odo(self.lo_last, t)
         if p.two_from_lo:
             self.lo.T = p.two_sub_T                             # live (RViz slider): the local map keeps this many seconds
+            self.lo.L = p.two_sub_L if p.two_sub_L > 0 else None   # ... or this many metres driven (default, 2026-12-05)
         XO_raw, _ = self.lo.add(t, px, py, d, np.linalg.inv(C))
         if self.lo_last is not None and int(p.two_odo) == 3 and abs(d[2]) > 0.3 * (t - self.lo_last):   # curve: walls fix the distance
             dl = pose_of(np.linalg.inv(se2(*self.vhist[-1][1])) @ se2(*XO_raw)) if self.vhist else d
@@ -113,7 +114,7 @@ class TwoStage:
         self.XO_raw = XO_raw; self.XO = XO
         sel = np.linspace(0, len(px) - 1, min(150, len(px))).astype(int)
         self.scans.append((t, XO.copy(), px[sel], py[sel]))
-        self.scans = [s for s in self.scans if t - s[0] <= p.two_sub_T]
+        self.scans = keep_window(self.scans, t, p.two_sub_T, p.two_sub_L if p.two_sub_L > 0 else None)
         if self.T is None:                                     # T from the start pose
             self.T = pose_of(se2(*self.X0_map) @ np.linalg.inv(se2(*XO)))
             self.PT = np.diag([p.p0_pos ** 2, p.p0_pos ** 2, math.radians(p.p0_yaw) ** 2] + ([p.two_scale_p0 ** 2] if p.two_scale else [])); self.t_upd = t

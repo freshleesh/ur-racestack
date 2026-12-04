@@ -78,7 +78,7 @@ slots:
           - {topic: /map, type: nav_msgs/msg/OccupancyGrid, hz: 0}
       - id: locest
         name: locest (UNICORN)
-        description: "unicorn-racing-2027 locest_ros on maps/${map}/locest/curves.npz; submap ${submap} s. Start: car still ~1 s (gyro bias), then Initial Pose. Also publishes the map grid on /map."
+        description: "unicorn-racing-2027 locest_ros on maps/${map}/locest/curves.npz; submap est.two_sub_L (7 m driven, slider) Start: car still ~1 s (gyro bias), then Initial Pose. Also publishes the map grid on /map."
         nodes: [locest]
         launch: [ros2, launch, locest_ros, locest.launch.py, "map:=${map}", "maps_root:=/work/unicorn-rs/cars/nuc14/maps", "submap:=${submap}", child_frame:=base_link, imu_topic:=/imu/data_raw, grid_topic:=/map]
         grace_s: 15
@@ -218,7 +218,7 @@ modules:
 
 tunable_params:
   # Live in the nodes (parameter events). Speed limit may change while driving; controller gains only when stopped.
-  - {id: submap, node: /locest, param: est.two_sub_T, label: locest submap (s), type: float, min: 1.0, max: 20.0, step: 0.5, allow_while_moving: true}
+  - {id: submap, node: /locest, param: est.two_sub_L, label: locest submap (m driven), type: float, min: 3.0, max: 40.0, step: 1.0, allow_while_moving: true}
   - {id: scan_range, node: /locest, param: est.max_range, label: locest scan range (m), type: float, min: 2.0, max: 25.0, step: 0.5, allow_while_moving: true}
   - {id: ff_speed_scale, node: /ff_controller, param: speed_scale, label: ff speed (x raceline), type: float, min: 0.1, max: 1.0, step: 0.05, allow_while_moving: true}
   - {id: speed_limit, node: /speed_sector_tuner, param: global_limit, label: Speed cap (x raceline), type: float, min: 0.1, max: 1.0, step: 0.05, allow_while_moving: true}

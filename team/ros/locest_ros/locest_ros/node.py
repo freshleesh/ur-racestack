@@ -10,7 +10,7 @@ Map ('map' frame, same frame as the raceline): maps/<map>/locest/curves.npz (tra
 Estimate (2026-12-02): two-stage (twostage.py) - lidar odometry on its own 3 s local map, that local map matched to the
   curve map at every scan (est.two_sub_T sets the length, live from the RViz System panel).
 /locest/submap (sensor_msgs/PointCloud2, frame map, submap_hz): the local map the estimate is matched with, placed on the
-  map (the scans of the last est.two_sub_T seconds, one point per 5 cm).
+  map (the scans of the last est.two_sub_L metres driven, or est.two_sub_T seconds with two_sub_L 0; one point per 5 cm).
 With est.two_odo 1 (default since 2026-12-02) the wheel is not used for the pose: the LO predicts with its own speed and
   /car_state/odom twist.linear.x is the LO speed (the wheel is only used to see that the car stands still for the gyro bias).
 /locest/path_current, /locest/path_previous (nav_msgs/Path, frame map, 2 Hz; previous latched): the lap being driven and

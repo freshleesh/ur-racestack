@@ -32,6 +32,7 @@ def _nodes(context):
     if est not in mode:
         raise RuntimeError(f"estimator:={est} (two | simple | fg)")
     mode[est]['est.two_sub_T'] = float(LaunchConfiguration('submap').perform(context))
+    mode[est]['est.two_sub_L'] = float(LaunchConfiguration('submap_len').perform(context))
     nodes = [Node(package='locest_ros', executable='locest_node', name='locest', output='screen',
                   parameters=[{**mode[est], 'map': name, 'maps_root': root, 'source': LaunchConfiguration('source'),
                                'init_from': LaunchConfiguration('init_from'),
@@ -53,7 +54,8 @@ def generate_launch_description():
         DeclareLaunchArgument('source', default_value='curve'),   # only 'curve' (kept for old command lines)
         DeclareLaunchArgument('init_from', default_value=''),
         DeclareLaunchArgument('estimator', default_value='two'),
-        DeclareLaunchArgument('submap', default_value='5.0'),   # [s] est.two_sub_T at start (live: RViz System panel slider)
+        DeclareLaunchArgument('submap', default_value='5.0'),   # [s] est.two_sub_T, used only with submap_len 0
+        DeclareLaunchArgument('submap_len', default_value='7.0'),   # [m] est.two_sub_L: submap by distance driven (live: ur-pit slider)
         DeclareLaunchArgument('grid', default_value='true'),
         DeclareLaunchArgument('grid_topic', default_value='/locest/grid'),
         DeclareLaunchArgument('imu_topic', default_value='/microstrain/imu/data_raw'),

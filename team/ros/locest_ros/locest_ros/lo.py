@@ -20,6 +20,21 @@ def pose_of(T):
     return np.array([T[0, 2], T[1, 2], math.atan2(T[1, 0], T[0, 0])])
 
 
+def keep_window(frames, t_now, T, L=None, keep_min=3):
+    """frames (t, pose, ...) oldest first: those of the last L metres driven (L > 0), else of the last T seconds."""
+    if not L:
+        return [f for f in frames if t_now - f[0] <= T]
+    n, acc = len(frames), 0.0
+    k = n - 1
+    while k > 0:
+        a, b = frames[k - 1][1], frames[k][1]
+        acc += math.hypot(b[0] - a[0], b[1] - a[1])
+        if acc > L and n - k >= keep_min:
+            break
+        k -= 1
+    return frames[k:]
+
+
 class LidarOdom:
     def __init__(self, T=3.0, vox=0.04, npts=400, iters=10, cauchy=0.03, knn=6, sig_pt=0.03, neff=40.0, prior_scale=1.0, prior_scale_yaw=None, cap=False, flat=0.01, gate_end=0.05, minage=0.0, quad=False, sided=False, lx=0.13, soft=False):
         self.T, self.vox, self.npts, self.iters, self.c, self.knn, self.sig_pt = T, vox, npts, iters, cauchy, knn, sig_pt
@@ -32,11 +47,13 @@ class LidarOdom:
         self.cap = cap   # True: per-point info 1/sig^2 * min(1, neff / used) (fewer points -> less info); False: always neff points
         self.rec = None         # list -> per-scan record (t, prev pose, predicted pose, result, used points) for offline tests
         self.frames = []        # (t, pose_O (3,), px, py) base-frame points
+        self.L = None           # [m] window by distance driven instead of time T (frames only when the car moved)
+        self.kf_d, self.kf_a = 0.02, math.radians(1.0)
         self.pose = None
         self.tree = None
 
     def _rebuild(self, t_now):
-        self.frames = [f for f in self.frames if t_now - f[0] <= self.T]
+        self.frames = keep_window(self.frames, t_now, self.T, self.L)
         P = []; O = []
         for t, X, px, py in reversed(self.frames):
             if t_now - t < self.minage and len(self.frames) > 5:
@@ -135,5 +152,9 @@ class LidarOdom:
         if self.rec is not None:
             self.rec.append((t, *self.pose, *Xp, *X, nuse))
         self.pose = X
+        if self.L and self.frames:                                   # by distance: a frame only once the car moved
+            Xl = self.frames[-1][1]
+            if math.hypot(X[0] - Xl[0], X[1] - Xl[1]) < self.kf_d and abs(wrap(X[2] - Xl[2])) < self.kf_a:
+                return X.copy(), ok
         self.frames.append((t, X.copy(), px, py)); self._rebuild(t)
         return X.copy(), ok
