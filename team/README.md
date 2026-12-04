@@ -56,6 +56,12 @@ to the raceline's own position, heading and curvature at the end. It looks 12 m 
 at most 45 % of the lap). At 4 m/s a 0.36 m step around an obstacle on the line starts 4.4 m before it and is back
 4.2 m after, with 0.16 1/m extra curvature; about 1 ms per plan.
 
+Lidar points are remembered in 5 cm map cells for `memory_time` (30 s, longer than a lap) once seen in
+`memory_min_hits` (2) scans, and forgotten as soon as a beam of a later scan reaches `memory_clear_margin` (0.15 m)
+past them (a moved obstacle, a person that left). So an obstacle hidden behind another one on this lap is still known
+from the last lap (bag_1796389426: the second obstacle on the straight, hidden by the first, made the path pass the
+first on the wrong side and swing across in an S), and one beside or behind the car still shapes the way back.
+
 Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`
 (JSON), `/astar/path` (nav_msgs/Path). ff_controller follows it with `path_topic:=/behavior_strategy`.
 On bag rec_1202_2102 (moved walls): 2 ms per scan (1300 points), blocked 0.1 % of plans.

@@ -86,6 +86,7 @@ fn main() -> NodeResult {
         },
     };
     let range_max = f64_or(&y, "scan_range_max", 8.0);
+    let mem_margin = f64_or(&y, "memory_clear_margin", 0.15);
     let (odom_t, scan_t, wp_t, out_t) = (
         str_or(&y, "odom_topic", "/car_state/odom"),
         str_or(&y, "scan_topic", "/scan"),
@@ -103,7 +104,7 @@ fn main() -> NodeResult {
         tf: tf::Buffer::default(),
         memory: PointMemory::new(
             f64_or(&y, "memory_cell", 0.05),
-            f64_or(&y, "memory_time", 1.5),
+            f64_or(&y, "memory_time", 30.0),
             i64_or(&y, "memory_min_hits", 2).max(1) as u32,
         ),
         planner: {
@@ -183,6 +184,8 @@ fn main() -> NodeResult {
             pts.push((ps, pd));
             mem_in.push((x, y, ps, pd));
         }
+        // forget what this scan sees through (moved obstacles), then remember what it hit
+        st.memory.clear_seen((lp[0], lp[1], lp[2]), f64::from(m.angle_min), f64::from(m.angle_increment), &m.ranges, rmax, mem_margin);
         for (x, y, ps, pd) in mem_in {
             st.memory.add(t_scan, x, y, ps, pd);
         }

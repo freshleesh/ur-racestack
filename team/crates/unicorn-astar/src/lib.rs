@@ -276,6 +276,36 @@ impl PointMemory {
         }
         *e = (t, e.1, s, d);
     }
+    /// Forgets the cells a beam of this scan went through: the scan saw past them (a moved obstacle, a person that
+    /// left). `laser` = (x, y, yaw) in the map; beams `angle_min + k * inc` with `ranges` (non-finite or above `rmax` =
+    /// no return: free up to `rmax`). A cell is forgotten only when the beam and its neighbours all reach `margin` past
+    /// it, so cells at grazing angles and behind other obstacles stay.
+    pub fn clear_seen(&mut self, laser: (f64, f64, f64), angle_min: f64, inc: f64, ranges: &[f32], rmax: f64, margin: f64) {
+        if ranges.is_empty() || inc <= 0.0 {
+            return;
+        }
+        let n = ranges.len() as i64;
+        let reach = |k: i64| -> f64 {
+            let r = f64::from(ranges[k as usize]);
+            if r.is_finite() && r > 0.0 && r <= rmax { r } else if r.is_nan() || r == 0.0 { 0.0 } else { rmax }
+        };
+        let c = self.cell;
+        self.cells.retain(|&(ix, iy), _| {
+            let (x, y) = ((ix as f64 + 0.5) * c, (iy as f64 + 0.5) * c);
+            let (dx, dy) = (x - laser.0, y - laser.1);
+            let r = dx.hypot(dy);
+            if r < 0.1 || r + margin > rmax {
+                return true;
+            }
+            let a = (dy.atan2(dx) - laser.2 - angle_min).rem_euclid(std::f64::consts::TAU);
+            let k = (a / inc).round() as i64;
+            if k < 1 || k >= n - 1 {
+                return true; // outside the field of view
+            }
+            !(k - 1..=k + 1).all(|j| reach(j) > r + margin)
+        });
+    }
+
     /// Remembered cells not seen in the scan at `t` (those are in it already), after dropping the expired ones.
     pub fn remembered(&mut self, t: f64) -> Vec<(f64, f64)> {
         let keep = self.keep;
@@ -1146,6 +1176,20 @@ mod tests {
         assert_eq!(m.remembered(0.1).len(), 0, "seen in this scan: not repeated");
         assert_eq!(m.remembered(1.0), vec![(3.0, 0.1)]);
         assert!(m.remembered(1.7).is_empty() && m.is_empty());
+    }
+
+    #[test]
+    fn memory_forgets_what_a_beam_sees_through_and_keeps_what_is_hidden() {
+        let mut m = PointMemory::new(0.05, 30.0, 1);
+        m.add(0.0, 2.025, 0.025, 2.0, 0.0); // a cell 2 m ahead of a laser at the origin facing +x
+        let beams = |r: f32| vec![r; 181]; // -90..+90 deg, 1 deg
+        let inc = 1f64.to_radians();
+        m.clear_seen((0.0, 0.0, 0.0), -90f64.to_radians(), inc, &beams(1.5), 8.0, 0.15);
+        assert_eq!(m.len(), 1, "hidden behind something at 1.5 m: kept");
+        m.clear_seen((0.0, 0.0, 0.0), -90f64.to_radians(), inc, &beams(2.05), 8.0, 0.15);
+        assert_eq!(m.len(), 1, "the beam ends at the cell: kept");
+        m.clear_seen((0.0, 0.0, 0.0), -90f64.to_radians(), inc, &beams(4.0), 8.0, 0.15);
+        assert!(m.is_empty(), "seen through: forgotten");
     }
 
     #[test]
