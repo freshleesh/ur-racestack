@@ -175,6 +175,18 @@ impl Track {
         )
     }
 
+    /// Curvature of the raceline at `s`, interpolated.
+    pub fn kappa(&self, s: f64) -> f64 {
+        let s = self.wrap(s);
+        let i = match self.s.binary_search_by(|v| v.partial_cmp(&s).unwrap_or(Ordering::Less)) {
+            Ok(i) => i,
+            Err(i) => i.saturating_sub(1),
+        }
+        .min(self.wp.len() - 2);
+        let f = ((s - self.s[i]) / (self.s[i + 1] - self.s[i]).max(1e-9)).clamp(0.0, 1.0);
+        self.wp[i].kappa_radpm + f * (self.wp[i + 1].kappa_radpm - self.wp[i].kappa_radpm)
+    }
+
     pub fn frenet(&self, x: f64, y: f64) -> (f64, f64) {
         self.conv.get_frenet(x, y)
     }
@@ -295,8 +307,10 @@ impl Planner {
                 (lo.min(0.0).min(car_d + back), hi.max(0.0).max(car_d - back))
             })
             .collect();
-        let d_lo = bounds.iter().map(|b| b.0).fold(f64::INFINITY, f64::min).min(car_d);
-        let d_hi = bounds.iter().map(|b| b.1).fold(f64::NEG_INFINITY, f64::max).max(car_d);
+        // rows at whole multiples of dd, so d = 0 (the raceline) is a row: a free path is the raceline itself, not
+        // a line up to dd/2 beside it that moves with the bounds from one plan to the next (2026-12-04)
+        let d_lo = (bounds.iter().map(|b| b.0).fold(f64::INFINITY, f64::min).min(car_d) / p.dd).floor() * p.dd;
+        let d_hi = (bounds.iter().map(|b| b.1).fold(f64::NEG_INFINITY, f64::max).max(car_d) / p.dd).ceil() * p.dd;
         let nd = ((d_hi - d_lo) / p.dd).floor() as usize + 1;
         let d_of = |j: usize| d_lo + j as f64 * p.dd;
         let idx = |i: usize, j: usize| i * nd + j;
@@ -451,19 +465,31 @@ impl Planner {
         let xy: Vec<(f64, f64)> = s.iter().zip(&d).map(|(&s, &d)| track.cartesian(s, d)).collect();
         let n = xy.len();
         let mut wpnts = Vec::with_capacity(n);
+        // curvature of the offset line from the raceline's own curvature and d(s): k = (k_r + d'') / (1 - k_r d)
+        // (small heading offsets). On the raceline it is the raceline's curvature, the same on every plan; the
+        // curvature of three sampled points jumped with where the samples fell on the raceline's segments and made
+        // ff's feed-forward jump at every plan (bag_1796385318, 2026-12-04)
         let h = p.kappa_span.max(1);
-        let kap = |k: usize| {
+        let dd2 = |k: usize| {
             let (a, c) = (k.saturating_sub(h), (k + h).min(n - 1));
-            if c > k && k > a { curvature(xy[a], xy[k], xy[c]).clamp(-p.kappa_max, p.kappa_max) } else { 0.0 }
+            if c > k && k > a {
+                let (ha, hc) = ((k - a) as f64 * p.ds, (c - k) as f64 * p.ds);
+                2.0 * (ha * d[c] - (ha + hc) * d[k] + hc * d[a]) / (ha * hc * (ha + hc))
+            } else {
+                0.0
+            }
         };
         for k in 0..n {
             let (a, b) = (xy[k.saturating_sub(1)], xy[(k + 1).min(n - 1)]);
             let psi = (b.1 - a.1).atan2(b.0 - a.0);
-            let kappa = kap(if k < h { h.min(n - 1) } else { k });
+            let kr = track.kappa(s[k]);
+            let kappa = ((kr + dd2(if k < h { h.min(n - 1) } else { k })) / (1.0 - kr * d[k]).max(0.2))
+                .clamp(-p.kappa_max, p.kappa_max);
             let (dl, dr, vx) = track.at(s[k]);
             let mut v = vx;
+            // lateral acceleration limit, never below the raceline's own at this point (on the line: its speed)
             if kappa.abs() > 1e-6 {
-                v = v.min((p.a_lat_max / kappa.abs()).sqrt());
+                v = v.min((p.a_lat_max.max(vx * vx * kr.abs()) / kappa.abs()).sqrt());
             }
             if let Some(b) = blocked_at {
                 let room = (b - (s[k] - car_s) - p.stop_margin).max(0.0);
@@ -546,7 +572,8 @@ fn smooth(d: &[f64], w: usize) -> Vec<f64> {
         .collect()
 }
 
-/// Signed curvature through three points (positive = left turn).
+/// Signed curvature through three points (positive = left turn); tests check the path's curvature against it.
+#[cfg(test)]
 fn curvature(a: (f64, f64), b: (f64, f64), c: (f64, f64)) -> f64 {
     let (abx, aby, bcx, bcy) = (b.0 - a.0, b.1 - a.1, c.0 - b.0, c.1 - b.1);
     let cross = abx * bcy - aby * bcx;
@@ -603,6 +630,34 @@ mod tests {
         assert!(plan.max_offset < 1e-9, "{}", plan.max_offset);
         assert!(plan.wpnts.len() > 25);
         assert!((plan.wpnts.last().unwrap().s_m - 2.0 - (plan.wpnts.len() - 1) as f64 * 0.1).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_free_path_is_the_raceline_wherever_the_car_is() {
+        // the plan must not change with where the car is between grid rows or raceline points: rows at d = 0 and
+        // the raceline's own curvature (bag_1796385318: ff's e and feed-forward jumped at every plan)
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        for k in 0..20 {
+            let car_s = 2.0 + 0.0137 * k as f64;
+            let plan = pl.plan(&t, car_s, 0.013 * (k % 3) as f64 - 0.013, 3.0, &[]);
+            let tail = &plan.wpnts[plan.wpnts.len() / 2..];
+            assert!(tail.iter().all(|w| w.d_m.abs() < 1e-9), "plan {k}: d {:?}", tail.iter().map(|w| w.d_m).collect::<Vec<_>>());
+            assert!(tail.iter().all(|w| (w.kappa_radpm - 1.0 / 6.0).abs() < 1e-6), "plan {k}");
+        }
+    }
+
+    #[test]
+    fn avoidance_curvature_matches_the_geometry() {
+        let t = circle();
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 2.0, 0.0, 3.0, &obstacle(4.0, 0.0));
+        assert!(plan.max_offset > 0.1);
+        let w = &plan.wpnts;
+        for k in 3..w.len() - 3 {
+            let g = curvature((w[k - 3].x_m, w[k - 3].y_m), (w[k].x_m, w[k].y_m), (w[k + 3].x_m, w[k + 3].y_m));
+            assert!((w[k].kappa_radpm - g).abs() < 0.25, "point {k}: path {} geometry {g}", w[k].kappa_radpm);
+        }
     }
 
     #[test]
