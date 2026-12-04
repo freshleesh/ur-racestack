@@ -36,7 +36,7 @@ The tools find maps and configs relative to this folder (`UNICORN_TEAM` override
 ## A* local planner (`crates/unicorn-astar`, node `astar_planner`)
 
 Follows the raceline and steps around what the lidar sees. The search grid runs ahead of the car in the raceline's
-Frenet frame (`s` along, `d` across, 0.10 x 0.04 m, 3-8 m ahead by speed); the cost is the lateral offset from the
+Frenet frame (`s` along, `d` across, 0.10 x 0.04 m, 12 m ahead); the cost is the lateral offset from the
 raceline (plus smoothness, a pull back onto the line at the horizon end, closeness to obstacles and to the last plan),
 so with a free track the path is the raceline, with its curvature and speed. Raw lidar points inside the track are
 inflated as a teardrop (round at the point, tails narrowing along `s`: `tail_in` towards the car, `tail_out` past it,
@@ -48,6 +48,13 @@ track width) are inflated as circles with a weaker soft cost (`w_near_wall`); th
 (0.25 m) bounds the band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
 the path brakes to a stop before the block. Where the path is slower than the raceline (an avoidance bend's `a_lat_max`,
 a block) it brakes towards it at `a_brake`.
+
+The A* path only decides the side of each obstacle; the sent path is the smoothest `d(s)` in the corridor of free
+cells around it (a small QP: offset `w_offset_qp`, curvature `w_curv` x max(1, (v / `curv_speed_ref`)^2), jerk
+`w_jerk`, last plan `w_prev_qp`; the corridor keeps the soft clearance where there is room, `near_tight`), from the car
+to the raceline's own position, heading and curvature at the end. It looks 12 m ahead (`horizon_min` = `horizon_max`,
+at most 45 % of the lap). At 4 m/s a 0.36 m step around an obstacle on the line starts 4.4 m before it and is back
+4.2 m after, with 0.16 1/m extra curvature; about 1 ms per plan.
 
 Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`
 (JSON), `/astar/path` (nav_msgs/Path). ff_controller follows it with `path_topic:=/behavior_strategy`.

@@ -12,6 +12,12 @@
 //! through a gap that is only a little wider than the car (the user's idea too). Wall points are inflated as circles
 //! with a weaker soft cost, and the raceline's track width bounds the band. The goal is any cell of the last column.
 //! When no path gets through, the plan follows the best partial path and brakes to stop before the block.
+//!
+//! The A* path only decides the side of each obstacle (it is a staircase on the grid). The sent path is the smoothest
+//! `d(s)` in the corridor of free cells around it (a small QP: offset, curvature weighted up with speed, jerk, closeness
+//! to the last plan), with the car at the start and the raceline's position, heading and curvature at the end, so it
+//! leaves early and gently and meets the raceline tangentially (2026-12-04). The look-ahead is 12 m (at most 45 % of
+//! the lap).
 
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
@@ -80,9 +86,19 @@ pub struct Params {
     /// full lock; the controller closes the small offset with its own feedback. Near an obstacle starting at the car
     /// stays cheaper.
     pub w_start: f64,
-    /// Moving-average window on `d` (cells), applied twice before the path is sent: the grid path is a staircase
-    /// (one `dd` step per `ds`), which a controller's curvature feed-forward reads as +-4 1/m spikes (2026-12-04).
-    pub smooth_window: usize,
+    /// The A* path only picks the side of each obstacle (a staircase on the grid); the sent path is the smoothest
+    /// `d(s)` in the corridor around it (2026-12-04, replaces a moving average): it minimises, per metre,
+    /// `w_offset_qp * d^2 + w_curv * f(v) * d''^2 + w_jerk * d'''^2 + w_prev_qp * (d - last plan)^2` with
+    /// `f(v) = max(1, (v / curv_speed_ref)^2)` (faster = gentler), the car's cell fixed at the start and, where the
+    /// corridor allows, `d = d' = d'' = 0` at the end (it meets the raceline tangentially). The corridor of a column is
+    /// the free run of cells around the A* path, narrowed to the cells whose soft cost is below `near_tight` when that
+    /// leaves any (so the soft clearance is kept where there is room).
+    pub w_offset_qp: f64,
+    pub w_curv: f64,
+    pub w_jerk: f64,
+    pub w_prev_qp: f64,
+    pub curv_speed_ref: f64,
+    pub near_tight: f64,
     /// Curvature of the sent path from points this many cells apart (not neighbours), and its limit [1/m].
     pub kappa_span: usize,
     pub kappa_max: f64,
@@ -107,8 +123,8 @@ impl Default for Params {
         Self {
             ds: 0.10,
             dd: 0.04,
-            horizon_min: 3.0,
-            horizon_max: 8.0,
+            horizon_min: 12.0,
+            horizon_max: 12.0,
             horizon_time: 1.0,
             half_width: 0.15,
             obstacle_margin: 0.02,
@@ -129,7 +145,12 @@ impl Default for Params {
             soft_sigma: 0.08,
             w_prev: 0.3,
             w_start: 2.0,
-            smooth_window: 9,
+            w_offset_qp: 1.0,
+            w_curv: 1.0,
+            w_jerk: 0.05,
+            w_prev_qp: 0.5,
+            curv_speed_ref: 2.0,
+            near_tight: 0.6,
             a_lat_max: 4.0,
             a_brake: 3.0,
             stop_margin: 0.3,
@@ -315,7 +336,8 @@ impl Planner {
         let va = v.abs();
         p.tail_in = p.tail_in.max(va * p.tail_time_in);
         p.tail_out = p.tail_out.max(va * p.tail_time_out);
-        let horizon = (v.abs() * p.horizon_time).clamp(p.horizon_min, p.horizon_max);
+        // at most 45 % of the lap: Frenet `ahead` splits the lap in half (the 25.8 m track here: 11.6 m)
+        let horizon = (v.abs() * p.horizon_time).clamp(p.horizon_min, p.horizon_max).min(0.45 * track.length());
         let ns = (horizon / p.ds).ceil() as usize + 1; // columns 0 ..= ns-1, column 0 = the car
         // lateral bounds of the car's centre in each column, and the grid rows covering all of them
         // a car outside the bounds (off the line, or a narrow raceline track width) may come back in at the largest
@@ -475,20 +497,53 @@ impl Planner {
         }
         cells.reverse();
 
-        // smooth d (the car's own cell stays), then waypoints with heading, curvature and speed. Smoothing pulls the
-        // path in at the sides of an obstacle: a smoothed path that enters a blocked cell is smoothed less instead.
+        // corridor around the A* path (the side it chose), then the smoothest d(s) in it
         let raw: Vec<f64> = cells.iter().map(|&(_, j)| d_of(j)).collect();
-        let clear = |d: &[f64]| {
-            cells.iter().zip(d).skip(1).all(|(&(i, _), &dv)| {
-                let j = ((dv - d_lo) / p.dd).round().clamp(0.0, (nd - 1) as f64) as usize;
-                count[idx(i, j)] < min_pts
-            })
-        };
-        let w = p.smooth_window;
-        let d = [smooth(&smooth(&raw, w), w), smooth(&raw, w), smooth(&raw, (w / 2).max(2))]
-            .into_iter()
-            .find(|d| clear(d))
-            .unwrap_or(raw);
+        let n = cells.len();
+        let mut lo = vec![0.0; n];
+        let mut hi = vec![0.0; n];
+        for (k, &(i, j)) in cells.iter().enumerate() {
+            let open = |jj: usize| free(i, jj) || (i == 0 && jj == j);
+            let (mut a, mut b) = (j, j);
+            while a > 0 && open(a - 1) {
+                a -= 1;
+            }
+            while b + 1 < nd && open(b + 1) {
+                b += 1;
+            }
+            // narrowed to the comfortable cells (soft cost below near_tight): the run nearest the A* cell
+            let calm = |jj: usize| near[idx(i, jj)] < p.near_tight;
+            let mut pick: Option<(usize, usize, usize)> = None; // (distance to j, first, last)
+            let mut jj = a;
+            while jj <= b {
+                if calm(jj) {
+                    let st = jj;
+                    while jj < b && calm(jj + 1) {
+                        jj += 1;
+                    }
+                    let dist = if j < st { st - j } else if j > jj { j - jj } else { 0 };
+                    if pick.map_or(true, |(bd, _, _)| dist < bd) {
+                        pick = Some((dist, st, jj));
+                    }
+                }
+                jj += 1;
+            }
+            if let Some((_, ca, cb)) = pick {
+                (a, b) = (ca, cb);
+            }
+            lo[k] = d_of(a);
+            hi[k] = d_of(b);
+        }
+        (lo[0], hi[0]) = (raw[0], raw[0]);
+        let tail = 3.min(n.saturating_sub(1));
+        if blocked_at.is_none() && (n - tail..n).all(|k| lo[k] <= 0.0 && hi[k] >= 0.0) {
+            for k in n - tail..n {
+                (lo[k], hi[k]) = (0.0, 0.0);
+            }
+        }
+        let prev_k: Vec<Option<f64>> = cells.iter().map(|&(i, _)| prev_d[i]).collect();
+        let f_v = (v.abs() / p.curv_speed_ref.max(0.1)).powi(2).max(1.0);
+        let d = smooth_in_corridor(&raw, &lo, &hi, &prev_k, p.ds, [p.w_offset_qp, p.w_curv * f_v, p.w_jerk, p.w_prev_qp]);
         let s: Vec<f64> = cells.iter().map(|&(i, _)| car_s + i as f64 * p.ds).collect();
         let xy: Vec<(f64, f64)> = s.iter().zip(&d).map(|(&s, &d)| track.cartesian(s, d)).collect();
         let n = xy.len();
@@ -595,22 +650,141 @@ fn interp_prev(prev: &[(f64, f64)], track: &Track, s: f64) -> Option<f64> {
     Some(prev[k - 1].1 + f * (prev[k].1 - prev[k - 1].1))
 }
 
-/// Centred moving average; beyond the ends the end values repeat (a truncated window would bias the first points
-/// towards the ones after them and bend the path at the car). The first point (the car) stays.
-fn smooth(d: &[f64], w: usize) -> Vec<f64> {
-    if w < 2 || d.len() < 3 {
-        return d.to_vec();
+/// The smoothest `d` within `lo ..= hi` (see `Params::w_offset_qp`), weights `[offset, curvature, jerk, previous]`:
+/// a small box-constrained QP solved by an active set (a variable is pinned at a bound while the gradient pushes it
+/// out and released when it pulls it in), each step a dense Cholesky solve (n ~ 120). Returns the clamped result.
+fn smooth_in_corridor(raw: &[f64], lo: &[f64], hi: &[f64], prev: &[Option<f64>], ds: f64, w: [f64; 4]) -> Vec<f64> {
+    let n = raw.len();
+    let clamp = |x: &[f64]| -> Vec<f64> { x.iter().zip(lo.iter().zip(hi)).map(|(&v, (&l, &u))| v.clamp(l, u)).collect() };
+    if n < 5 {
+        return clamp(raw);
     }
-    let h = (w / 2) as isize;
-    let n = d.len() as isize;
-    (0..n)
-        .map(|k| {
-            if k == 0 {
-                return d[0];
+    let [w0, w2, w3, wp] = w;
+    // J = 1/2 x'Hx + g'x  =  sum ds * (w0 d^2 + w2 d''^2 + w3 d'''^2 + wp (d - prev)^2)
+    let mut h = vec![0.0; n * n];
+    let mut g = vec![0.0; n];
+    let mut add = |coef: &[(usize, f64)], wt: f64| {
+        for &(a, ca) in coef {
+            for &(b, cb) in coef {
+                h[a * n + b] += 2.0 * wt * ca * cb;
             }
-            (k - h..=k + h).map(|i| d[i.clamp(0, n - 1) as usize]).sum::<f64>() / (2 * h + 1) as f64
-        })
-        .collect()
+        }
+    };
+    for i in 0..n {
+        add(&[(i, 1.0)], w0 * ds);
+        if prev[i].is_some() {
+            add(&[(i, 1.0)], wp * ds);
+        }
+    }
+    let (s2, s3) = (1.0 / (ds * ds), 1.0 / (ds * ds * ds));
+    for i in 1..n - 1 {
+        add(&[(i - 1, s2), (i, -2.0 * s2), (i + 1, s2)], w2 * ds);
+    }
+    for i in 1..n - 2 {
+        add(&[(i - 1, -s3), (i, 3.0 * s3), (i + 1, -3.0 * s3), (i + 2, s3)], w3 * ds);
+    }
+    for i in 0..n {
+        if let Some(pd) = prev[i] {
+            g[i] -= 2.0 * wp * ds * pd;
+        }
+    }
+    let pinned = |i: usize| hi[i] - lo[i] < 1e-9;
+    // 0 free, -1 at lo, +1 at hi
+    let mut state: Vec<i8> = (0..n).map(|i| if pinned(i) { -1 } else { 0 }).collect();
+    let mut x = clamp(raw);
+    for _ in 0..4 * n {
+        for i in 0..n {
+            match state[i] {
+                -1 => x[i] = lo[i],
+                1 => x[i] = hi[i],
+                _ => {}
+            }
+        }
+        let free: Vec<usize> = (0..n).filter(|&i| state[i] == 0).collect();
+        if !free.is_empty() {
+            let m = free.len();
+            let mut a = vec![0.0; m * m];
+            let mut b = vec![0.0; m];
+            for (r, &i) in free.iter().enumerate() {
+                b[r] = -g[i];
+                for j in 0..n {
+                    if state[j] != 0 {
+                        b[r] -= h[i * n + j] * x[j];
+                    }
+                }
+                for (c, &j) in free.iter().enumerate() {
+                    a[r * m + c] = h[i * n + j];
+                }
+            }
+            if !cholesky_solve(&mut a, &mut b, m) {
+                break;
+            }
+            for (r, &i) in free.iter().enumerate() {
+                x[i] = b[r];
+            }
+        }
+        // a free variable out of its box: pin the worst one
+        let out = (0..n)
+            .filter(|&i| state[i] == 0)
+            .map(|i| (i, (lo[i] - x[i]).max(x[i] - hi[i])))
+            .filter(|&(_, v)| v > 1e-9)
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal));
+        if let Some((i, _)) = out {
+            state[i] = if x[i] < lo[i] { -1 } else { 1 };
+            continue;
+        }
+        // a pinned variable the gradient pulls inside: release the strongest
+        let pull = (0..n)
+            .filter(|&i| state[i] != 0 && !pinned(i))
+            .map(|i| {
+                let gi = g[i] + (0..n).map(|j| h[i * n + j] * x[j]).sum::<f64>();
+                (i, if state[i] < 0 { -gi } else { gi })
+            })
+            .filter(|&(_, v)| v > 1e-9)
+            .max_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal));
+        match pull {
+            Some((i, _)) => state[i] = 0,
+            None => break,
+        }
+    }
+    clamp(&x)
+}
+
+/// Solves `A x = b` in place for a symmetric positive definite `A` (m x m, row major); false if it is not.
+fn cholesky_solve(a: &mut [f64], b: &mut [f64], m: usize) -> bool {
+    for j in 0..m {
+        let mut d = a[j * m + j];
+        for k in 0..j {
+            d -= a[j * m + k] * a[j * m + k];
+        }
+        if d <= 1e-14 {
+            return false;
+        }
+        let d = d.sqrt();
+        a[j * m + j] = d;
+        for i in j + 1..m {
+            let mut v = a[i * m + j];
+            for k in 0..j {
+                v -= a[i * m + k] * a[j * m + k];
+            }
+            a[i * m + j] = v / d;
+        }
+    }
+    for i in 0..m {
+        let mut v = b[i];
+        for k in 0..i {
+            v -= a[i * m + k] * b[k];
+        }
+        b[i] = v / a[i * m + i];
+    }
+    for i in (0..m).rev() {
+        let mut v = b[i];
+        for k in i + 1..m {
+            v -= a[k * m + i] * b[k];
+        }
+        b[i] = v / a[i * m + i];
+    }
+    true
 }
 
 /// Signed curvature through three points (positive = left turn); tests check the path's curvature against it.
@@ -782,16 +956,23 @@ mod tests {
     }
 
     #[test]
-    fn teardrop_leaves_the_line_earlier_than_a_circle() {
+    fn avoids_early_and_gently_and_rejoins_tangentially() {
+        // the user's goal (2026-12-04): see it from far, leave and come back gently, meet the raceline tangentially
         let t = circle();
-        let first_off = |tail_in: f64, tail_out: f64| {
-            let mut pl = Planner::new(Params { tail_in, tail_out, tail_time_in: 0.0, tail_time_out: 0.0, ..Params::default() });
-            let plan = pl.plan(&t, 0.0, 0.0, 3.0, &obstacle(2.5, 0.0));
-            assert!(plan.blocked_at.is_none());
-            plan.wpnts.iter().find(|w| w.d_m.abs() > 0.02).map(|w| w.s_m).unwrap()
-        };
-        let (c, drop) = (first_off(0.0, 0.0), first_off(0.6, 0.3));
-        assert!(drop < c, "teardrop leaves at s {drop:.2}, circle at {c:.2}");
+        for v in [2.0, 4.0] {
+            let pts = obstacle(8.0, 0.0);
+            let mut pl = Planner::new(Params::default());
+            let plan = pl.plan(&t, 2.0, 0.0, v, &pts);
+            let w = &plan.wpnts;
+            assert!(plan.blocked_at.is_none() && plan.max_offset > 0.3);
+            let leave = w.iter().find(|p| p.d_m.abs() > 0.02).unwrap().s_m - 8.0;
+            let back = w.iter().rev().find(|p| p.d_m.abs() > 0.02).unwrap().s_m - 8.0;
+            assert!(leave < -0.6 * v && back > 0.6 * v, "v {v}: leaves {leave:.2} m before, back {back:.2} m after");
+            let extra = w.iter().map(|p| (p.kappa_radpm - 1.0 / 6.0).abs()).fold(0.0, f64::max);
+            assert!(extra * v * v < 3.0, "v {v}: extra lateral acceleration {:.2}", extra * v * v);
+            let end = &w[w.len() - 4..];
+            assert!(end.iter().all(|p| p.d_m.abs() < 1e-3 && (p.kappa_radpm - 1.0 / 6.0).abs() < 0.02), "v {v}: not back on the line: {:?}", end.iter().map(|p| (p.d_m, p.kappa_radpm)).collect::<Vec<_>>());
+        }
     }
 
     #[test]
