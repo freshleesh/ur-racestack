@@ -9,7 +9,7 @@ board: nuc14 · real car · ur-pit v2
 # map: a folder in maps_dir (SLAM map + raceline + sectors, docs/MAPS.md); slam_mode: mapping | localization (on ${map}).
 # Choices made on the board are kept in state_file across restarts and reboots.
 # max_auto_speed, joy_max_speed: hard caps in the drive gate (m/s); low for first drives (FIRST_DRIVE.md), raise per session.
-vars: {slam_mode: localization, map: map_1127_1959, submap: "5.0", ff_speed_scale: "0.3", ot_planner: lane_change, max_auto_speed: "1.0", joy_max_speed: "1.5"}
+vars: {slam_mode: localization, map: map_1127_1959, submap: "5.0", ff_speed_scale: "1.0", ot_planner: lane_change, max_auto_speed: "1.0", joy_max_speed: "1.5"}
 state_file: /work/unicorn-rs/cars/nuc14/state/choices.json
 events_topic: /ur_pit/events
 recordings_dir: /work/unicorn-rs/cars/nuc14/runs
