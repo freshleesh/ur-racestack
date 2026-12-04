@@ -519,12 +519,18 @@ impl Planner {
                 ax_mps2: 0.0,
             });
         }
-        // brake in time for the slower points ahead (the a_lat cap of an avoidance bend, a block): the controller reads
-        // the speed only a little ahead and could not slow down from the raceline speed within the bend
-        for k in (0..n.saturating_sub(1)).rev() {
-            let next = wpnts[k + 1].vx_mps;
-            let step = (s[k + 1] - s[k]).abs();
-            wpnts[k].vx_mps = wpnts[k].vx_mps.min((next * next + 2.0 * p.a_brake * step).sqrt());
+        // brake in time for the points the plan made slower than the raceline (an avoidance bend's a_lat cap, a block):
+        // the controller reads the speed only a little ahead and could not slow down within the bend. Only those
+        // points start a braking ramp; the raceline's own speed profile (which may brake harder than a_brake) is
+        // left as it is, so a free path keeps exactly the raceline's speed.
+        let mut lim = f64::INFINITY;
+        for k in (0..n).rev() {
+            let w = &mut wpnts[k];
+            w.vx_mps = w.vx_mps.min(lim);
+            let (_, _, vr) = track.at(s[k]);
+            let from_here = if w.vx_mps < vr - 1e-6 { w.vx_mps } else { f64::INFINITY };
+            let step = if k > 0 { (s[k] - s[k - 1]).abs() } else { 0.0 };
+            lim = (lim.min(from_here).powi(2) + 2.0 * p.a_brake * step).sqrt();
         }
         let prev = s.iter().zip(&d).map(|(&s, &d)| (track.wrap(s), d)).collect();
         (
@@ -786,6 +792,19 @@ mod tests {
         };
         let (slow, fast) = (worst(1.5), worst(4.0));
         assert!(fast < 0.6 * slow, "extra curvature {fast:.2} at 4 m/s vs {slow:.2} at 1.5 m/s");
+    }
+
+    #[test]
+    fn a_free_path_keeps_the_raceline_speed_where_it_brakes_hard() {
+        let mut t = circle();
+        for (k, w) in t.wp.iter_mut().enumerate() {
+            w.vx_mps = if k < 30 { 6.0 } else { 2.0 }; // a 6 -> 2 m/s step: far more than a_brake
+        }
+        let mut pl = Planner::new(Params::default());
+        let plan = pl.plan(&t, 0.5, 0.0, 6.0, &[]);
+        for w in &plan.wpnts {
+            assert!((w.vx_mps - t.at(w.s_m).2).abs() < 1e-9, "s {:.2}: {} vs raceline {}", w.s_m, w.vx_mps, t.at(w.s_m).2);
+        }
     }
 
     #[test]
