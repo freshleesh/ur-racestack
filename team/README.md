@@ -62,6 +62,10 @@ past them (a moved obstacle, a person that left). So an obstacle hidden behind a
 from the last lap (bag_1796389426: the second obstacle on the straight, hidden by the first, made the path pass the
 first on the wrong side and swing across in an S), and one beside or behind the car still shapes the way back.
 
+Open question (2026-12-05): moving obstacles. The memory forgets a moved obstacle as soon as a beam sees through
+its old place, but the planner has no idea where a moving one will be (no tracking, no prediction): an opponent is
+avoided where it was seen, not where it will be.
+
 Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`
 (JSON), `/astar/path` (nav_msgs/Path). ff_controller follows it with `path_topic:=/behavior_strategy`.
 On bag rec_1202_2102 (moved walls): 2 ms per scan (1300 points), blocked 0.1 % of plans.
