@@ -84,7 +84,17 @@ fn main() {
         f.set_track(&wpnts.iter().map(|w| (w.x_m, w.y_m)).collect::<Vec<_>>());
         f
     });
-    let mut obsmap = ObstacleMap::new(MapParams::default());
+    let mut mp = MapParams::default();
+    if let Ok(v) = std::env::var("YAW_DEG") {
+        mp.yaw_sigma = v.parse::<f64>().unwrap().to_radians();
+    }
+    if let Ok(v) = std::env::var("MOVED_RANGE") {
+        mp.moved_range = v.parse().unwrap();
+    }
+    if let Ok(c) = std::env::var("CLEAR_RANGE") {
+        mp.clear_range = c.parse().unwrap();
+    }
+    let mut obsmap = ObstacleMap::new(mp);
     let mut map_out = std::env::var("DUMP_MAP").ok().map(|p| std::fs::File::create(p).unwrap());
     let mut last: Option<Vec<(f64, f64, f64)>> = None;
     for (n, f) in v["frames"].as_array().unwrap().iter().enumerate() {
@@ -117,7 +127,7 @@ fn main() {
                 angle_inc: f["inc"].as_f64().unwrap(),
                 ranges: &ranges,
                 range_min: 0.05,
-                range_max: 8.0,
+                range_max: std::env::var("RANGE").ok().map_or(12.0, |v| v.parse().unwrap()),
                 speed: sp,
                 scan_time: 0.025,
             };

@@ -96,9 +96,11 @@ The detection owns the scan (2026-12-05, the user's design); the planners read i
 - An obstacle stays, seen or not (behind the car, hidden by another one), until the lidar sees through it: every beam
   of a cone around it reaches past it, in `clear_frames` (3) scans. The cone is the cell plus the pose error
   (`pos_sigma`, `yaw_sigma`) plus the scan's smear at the car's speed, so beams grazing an edge do not clear it; beyond
-  `clear_range` (6 m) nothing is cleared.
+  `clear_range` (12 m, as far as the A* plans; was 6 m, so a removed obstacle stayed in the plan until the car was
+  within 6 m) nothing is cleared. Beams running along an obstacle's surface within `graze` (20 deg) are no evidence.
 - New obstacles are static at once. When at least `moved_min_cells` (3) and `moved_fraction` (25 %) of an obstacle are
-  seen through within `moved_window` (0.3 s), it moved: the rest of it becomes dynamic, so do new cells next to it, and
+  seen through within `moved_window` (0.3 s), from within `moved_range` (6 m; farther, pose noise flagged a static
+  board as moved from 8.5 m, bag_1796386713), it moved: the rest of it becomes dynamic, so do new cells next to it, and
   dynamic cells are not kept (gone `dyn_keep`, 0.2 s, after the last hit). One or two edge cells cleared by pose error
   are not a move (a static box on the straight turned dynamic and was forgotten after the pass before this rule).
 - Out: `/obstacle_map/static`, `/dynamic`, `/walls` (PointCloud2, map frame), `/obstacle_map/obstacles`

@@ -95,11 +95,13 @@ fn main() -> NodeResult {
         range_sigma: f64_or(&y, "range_sigma", d.range_sigma),
         clear_range: f64_or(&y, "clear_range", d.clear_range),
         wall_margin: f64_or(&y, "wall_margin", d.wall_margin),
+        graze: f64_or(&y, "graze_deg", d.graze.to_degrees()).to_radians(),
         moved_min_cells: i64_or(&y, "moved_min_cells", d.moved_min_cells as i64).max(1) as usize,
         moved_fraction: f64_or(&y, "moved_fraction", d.moved_fraction),
         moved_window: f64_or(&y, "moved_window", d.moved_window),
+        moved_range: f64_or(&y, "moved_range", d.moved_range),
     };
-    let range_max = f64_or(&y, "scan_range_max", 8.0);
+    let range_max = f64_or(&y, "scan_range_max", 12.0); // the A* plans 12 m ahead
     let odom_t = str_or(&y, "odom_topic", "/car_state/odom");
     let (scan_t, map_t, wp_t) = (
         str_or(&y, "scan_topic", "/scan"),

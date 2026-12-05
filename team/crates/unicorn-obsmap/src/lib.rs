@@ -9,7 +9,7 @@
 //! - **Kept**: an occupied cell stays, seen or not (behind the car, out of the field of view, hidden by another
 //!   obstacle), until the lidar sees *through* it: every beam of a cone around it reaches past it, in
 //!   `clear_frames` scans. The cone is as wide as the cell plus the pose error (`pos_sigma`, `yaw_sigma`), so a beam
-//!   that only grazes the obstacle's edge does not clear it; beyond `clear_range` nothing is cleared.
+//!   that only grazes the obstacle's edge does not clear it; beyond `clear_range` (12 m) nothing is cleared.
 //! - **Static until it moves**: a new obstacle is static at once. When the lidar sees through a static cell, the
 //!   thing there moved: every occupied cell connected to it becomes dynamic, and so do new cells next to a dynamic
 //!   one (`dyn_join`). Dynamic cells are not kept: they go `dyn_keep` s after their last hit.
@@ -42,16 +42,22 @@ pub struct Params {
     /// through in one scan.
     pub moved_min_cells: usize,
     pub moved_fraction: f64,
-    /// ... within this time [s].
+    /// ... within this time [s], and only from cells within `moved_range` [m] of the laser: farther away a clear
+    /// removes the cell but is not taken as a move (pose noise at 8 m flagged a static board dynamic, bag_1796386713).
     pub moved_window: f64,
+    pub moved_range: f64,
     /// Pose errors of the scan in the map: position [m], heading [rad]; range noise [m].
     pub pos_sigma: f64,
     pub yaw_sigma: f64,
     pub range_sigma: f64,
-    /// Cells farther than this [m] from the laser are never cleared (the cone gets too wide to trust).
+    /// Cells farther than this [m] from the laser are never cleared. 12 m since 2026-12-05 (was 6): the A* plans 12 m
+    /// ahead, and a removed obstacle stayed in the plan until the car was within 6 m (the user's finding). The cone
+    /// stays tight that far: 0.3 deg of heading error is 5 cm at 10 m and is part of the cone; the beams are 3 cm apart.
     pub clear_range: f64,
     /// A point closer than this [m] to an occupied cell of the map is a wall.
     pub wall_margin: f64,
+    /// Beams running along an obstacle's surface within this angle [rad] do not clear it.
+    pub graze: f64,
 }
 
 impl Default for Params {
@@ -67,11 +73,13 @@ impl Default for Params {
             moved_min_cells: 3,
             moved_fraction: 0.25,
             moved_window: 0.3,
+            moved_range: 6.0,
             pos_sigma: 0.03,
             yaw_sigma: 0.3f64.to_radians(),
             range_sigma: 0.02,
-            clear_range: 6.0,
+            clear_range: 12.0,
             wall_margin: 0.25,
+            graze: 20f64.to_radians(),
         }
     }
 }
@@ -215,12 +223,41 @@ impl ObstacleMap {
             }
         };
         let (lx, ly, la) = s.laser;
+        // the local surface of each confirmed cell (principal direction of its confirmed neighbours): a beam that runs
+        // along it within `graze` is no evidence (a slanted board seen from far, its beams hit it further on)
+        let nb = (p.cluster_gap / p.cell).ceil() as i64;
+        let surface: HashMap<(i64, i64), (f64, f64)> = self
+            .cells
+            .iter()
+            .filter(|(_, c)| c.hits >= p.confirm_frames)
+            .filter_map(|(k, c)| {
+                let pts: Vec<(f64, f64)> = (-nb..=nb)
+                    .flat_map(|i| (-nb..=nb).map(move |j| (k.0 + i, k.1 + j)))
+                    .filter_map(|kk| self.cells.get(&kk))
+                    .filter(|n| n.hits >= p.confirm_frames)
+                    .map(|n| (n.x - c.x, n.y - c.y))
+                    .collect();
+                if pts.len() < 3 {
+                    return None;
+                }
+                let (sxx, syy, sxy) = pts.iter().fold((0.0, 0.0, 0.0), |(a, b, cxy), &(x, y)| (a + x * x, b + y * y, cxy + x * y));
+                let ang = 0.5 * (2.0 * sxy).atan2(sxx - syy);
+                Some((*k, (ang.cos(), ang.sin())))
+            })
+            .collect();
+        let graze_sin = p.graze.sin();
         let mut gone = Vec::new();
         for (k, c) in self.cells.iter_mut() {
             let (dx, dy) = (c.x - lx, c.y - ly);
             let r = dx.hypot(dy);
             if r < 0.1 || r > p.clear_range {
                 continue;
+            }
+            if let Some(&(ux, uy)) = surface.get(k) {
+                // |sin| of the angle between the beam and the surface
+                if ((dx * uy - dy * ux) / r).abs() < graze_sin {
+                    continue;
+                }
             }
             let a = (dy.atan2(dx) - la - s.angle_min).rem_euclid(std::f64::consts::TAU);
             let pos = p.pos_sigma + 0.5 * s.speed.abs() * s.scan_time;
@@ -245,7 +282,8 @@ impl ObstacleMap {
         let mut any = false;
         for k in gone {
             if let Some(c) = self.cells.remove(&k) {
-                if c.hits >= self.p.confirm_frames && !c.dynamic {
+                let near = (c.x - lx).hypot(c.y - ly) <= self.p.moved_range;
+                if c.hits >= self.p.confirm_frames && !c.dynamic && near {
                     self.recent.push((t, k));
                     any = true;
                 }
@@ -554,6 +592,26 @@ mod tests {
         assert_eq!(far(m.static_points()), n);
         run(&mut m, 6.05, &through);
         assert_eq!(far(m.static_points()), 0, "seen through three times: gone");
+    }
+
+    #[test]
+    fn a_removed_obstacle_is_cleared_from_10_m() {
+        // an object 10 m ahead (beams -1..+1 at 1 deg are 17 cm apart there: use one beam), then taken away
+        let mut m = ObstacleMap::new(Params::default());
+        fn s(t: f64, r: &[f32]) -> Scan<'_> {
+            Scan { t, laser: (0.0, 0.0, 0.0), angle_min: -90f64.to_radians(), angle_inc: 1f64.to_radians(), ranges: r, range_min: 0.05, range_max: 15.0, speed: 0.0, scan_time: 0.025 }
+        }
+        let mut with = vec![FREE + 6.0; 181];
+        with[90] = 10.0;
+        for k in 0..3 {
+            m.update(&s(0.025 * k as f64, &with), None);
+        }
+        assert_eq!(m.static_points().len(), 1);
+        let without = vec![FREE + 6.0; 181];
+        for k in 3..6 {
+            m.update(&s(0.025 * k as f64, &without), None);
+        }
+        assert!(m.static_points().is_empty(), "seen through from 10 m in 3 scans");
     }
 
     #[test]
