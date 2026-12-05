@@ -118,6 +118,8 @@ pub struct Params {
     /// raceline's bend; on a free track the raceline costs nothing (min_curvature alone cut corners by 16-18 cm with the
     /// wide band).
     pub kappa_ref: bool,
+    /// Length of the start funnel around the car's heading: at least this [m] (0 = none), or 0.4 s of driving.
+    pub heading_cone: f64,
     /// Curvature of the sent path from points this many cells apart (not neighbours), and its limit [1/m].
     pub kappa_span: usize,
     pub kappa_max: f64,
@@ -176,6 +178,7 @@ impl Default for Params {
             w_kappa: 1.0,
             w_offset_mc: 0.02,
             kappa_ref: true,
+            heading_cone: 1.0,
             a_lat_max: 4.0,
             a_brake: 3.0,
             stop_margin: 0.3,
@@ -666,7 +669,7 @@ impl Planner {
             let rel = (h - track.heading(car_s) + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
             if rel.abs() < 0.6 { rel.tan() * (1.0 - track.kappa(car_s) * car_d) } else { 0.0 }
         });
-        let cone_len = (0.4 * v.abs()).max(1.0);
+        let cone_len = if p.heading_cone > 0.0 { (0.4 * v.abs()).max(p.heading_cone) } else { 0.0 };
         for k in 1..n {
             let u = k as f64 * p.ds;
             if u > cone_len {

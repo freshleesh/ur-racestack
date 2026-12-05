@@ -78,6 +78,7 @@ fn main() -> NodeResult {
         w_kappa: f64_or(&y, "w_kappa", d.w_kappa),
         w_offset_mc: f64_or(&y, "w_offset_mc", d.w_offset_mc),
         kappa_ref: bool_or(&y, "kappa_ref", d.kappa_ref),
+        heading_cone: f64_or(&y, "heading_cone", d.heading_cone),
         a_lat_max: f64_or(&y, "a_lat_max", d.a_lat_max),
         a_brake: f64_or(&y, "a_brake", d.a_brake),
         stop_margin: f64_or(&y, "stop_margin", d.stop_margin),

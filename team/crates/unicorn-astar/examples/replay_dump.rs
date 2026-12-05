@@ -19,6 +19,9 @@ fn main() {
     prm.real_curvature = std::env::var("REAL").is_ok();
     prm.min_curvature = std::env::var("OLD_QP").is_err();
     prm.kappa_ref = std::env::var("KZERO").is_err();
+    if std::env::var("NO_CONE").is_ok() {
+        prm.heading_cone = 0.0;
+    }
     if let Ok(w) = std::env::var("WOFF_MC") {
         prm.w_offset_mc = w.parse().unwrap();
     }
