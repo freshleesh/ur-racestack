@@ -1240,6 +1240,7 @@ dependencies = [
  "unicorn-core",
  "unicorn-globalplan",
  "unicorn-next",
+ "unicorn-obsmap",
  "unicorn-overtake",
  "unicorn-perception",
  "unicorn-pf",
@@ -1255,6 +1256,10 @@ dependencies = [
  "ur-control-board",
  "ur-telemetry",
 ]
+
+[[package]]
+name = "unicorn-obsmap"
+version = "0.1.0"
 
 [[package]]
 name = "unicorn-overtake"
