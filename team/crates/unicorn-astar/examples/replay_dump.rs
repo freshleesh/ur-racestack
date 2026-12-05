@@ -17,7 +17,7 @@ fn main() {
         (prm.w_offset_qp, prm.w_curv, prm.w_jerk) = (w[0], w[1], w[2]);
     }
     prm.real_curvature = std::env::var("REAL").is_ok();
-    prm.min_curvature = std::env::var("OLD_QP").is_err();
+    prm.min_curvature = std::env::var("MINCURV").is_ok();
     prm.kappa_ref = std::env::var("KZERO").is_err();
     if std::env::var("NO_CONE").is_ok() {
         prm.heading_cone = 0.0;
@@ -25,8 +25,8 @@ fn main() {
     if let Ok(w) = std::env::var("WOFF_MC") {
         prm.w_offset_mc = w.parse().unwrap();
     }
-    if std::env::var("CROSS").is_ok() {
-        prm.no_cross = false;
+    if std::env::var("NO_CROSS").is_ok() {
+        prm.no_cross = true;
     }
     if let Ok(b) = std::env::var("BOUND_EXTRA") {
         prm.bound_extra = b.parse().unwrap();

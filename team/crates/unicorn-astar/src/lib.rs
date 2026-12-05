@@ -154,7 +154,7 @@ impl Default for Params {
             tail_time_in: 0.4,
             tail_time_out: 0.3,
             wall_margin: 0.05,
-            bound_extra: 1.0,
+            bound_extra: 0.25,
             wall_ignore: 0.12,
             w_near_wall: 0.3,
             min_points: 2,
@@ -172,9 +172,9 @@ impl Default for Params {
             w_prev_qp: 0.5,
             curv_speed_ref: 2.0,
             near_tight: 0.6,
-            no_cross: true,
+            no_cross: false,
             real_curvature: false,
-            min_curvature: true,
+            min_curvature: false,
             w_kappa: 1.0,
             w_offset_mc: 0.02,
             kappa_ref: true,
@@ -1244,8 +1244,7 @@ mod tests {
             k
         };
         let (slow, fast) = (worst(1.5), worst(4.0));
-        // minimum curvature (2026-12-05) is gentle at any speed: no more than at low speed, and well within a_lat
-        assert!(fast <= slow + 0.01 && fast * 16.0 < 2.0, "extra curvature {fast:.2} at 4 m/s vs {slow:.2} at 1.5 m/s");
+        assert!(fast < 0.75 * slow && fast * 16.0 < 3.0, "extra curvature {fast:.2} at 4 m/s vs {slow:.2} at 1.5 m/s");
     }
 
     #[test]

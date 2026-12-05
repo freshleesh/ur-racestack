@@ -45,7 +45,7 @@ of the car's half width + `obstacle_margin` (0.02 m) is blocked; outside it a Ga
 0.08 m) keeps the car's body ~13 cm from an obstacle when there is room and lets it squeeze through a gap a little wider
 than the car. Points inside the car's own footprint are ignored. Wall points (within `wall_ignore` of the raceline's
 track width) are inflated as circles with a weaker soft cost (`w_near_wall`); the raceline's track width + `bound_extra`
-(1.0 m: the lidar's walls are the real limit) bounds the band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
+(0.25 m) bounds the band. Nothing getting through, the margins go to 0 (`margin_steps` 1, 0: the car's half width alone); still blocked,
 the path brakes to a stop before the block. Where the path is slower than the raceline (an avoidance bend's `a_lat_max`,
 a block) it brakes towards it at `a_brake`.
 
@@ -66,11 +66,9 @@ Open question (2026-12-05): moving obstacles. The memory forgets a moved obstacl
 its old place, but the planner has no idea where a moving one will be (no tracking, no prediction): an opponent is
 avoided where it was seen, not where it will be.
 
-Since 2026-12-05 the smoothing is minimum-curvature style (`min_curvature`, `kappa_ref`): the path's real curvature is
-held to the raceline's at the same s ((k - kr)^2, linearised, 3 QP rounds) with only a weak pull to the line
-(`w_offset_mc` 0.02). On a straight (kr = 0) any straight line costs nothing, so a car beside the line stays there and
-rejoins as the next corner comes up; in a corner it takes a wide arc and meets the raceline tangentially; on a free
-track it is the raceline (within 3 cm). bag_1796389426 replay: 2.4 ms p50, 6.6 ms max per plan (laptop).
+The minimum-curvature smoothing (`min_curvature`, holding the path's curvature to the raceline's) and `no_cross` are
+kept as options, off by default (2026-12-05: the user chose the simpler d^2 + d'' smoothing; the S-shapes seen before
+came from the start funnel, fixed by `heading_cone`, not from the cost).
 
 Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`
 (JSON), `/astar/path` (nav_msgs/Path). ff_controller follows it with `path_topic:=/behavior_strategy`.
