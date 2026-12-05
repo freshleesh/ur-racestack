@@ -66,6 +66,12 @@ Open question (2026-12-05): moving obstacles. The memory forgets a moved obstacl
 its old place, but the planner has no idea where a moving one will be (no tracking, no prediction): an opponent is
 avoided where it was seen, not where it will be.
 
+Since 2026-12-05 the smoothing is minimum-curvature style (`min_curvature`, `kappa_ref`): the path's real curvature is
+held to the raceline's at the same s ((k - kr)^2, linearised, 3 QP rounds) with only a weak pull to the line
+(`w_offset_mc` 0.02). On a straight (kr = 0) any straight line costs nothing, so a car beside the line stays there and
+rejoins as the next corner comes up; in a corner it takes a wide arc and meets the raceline tangentially; on a free
+track it is the raceline (within 3 cm). bag_1796389426 replay: 2.4 ms p50, 6.6 ms max per plan (laptop).
+
 Output: `/behavior_strategy` (`local_wpnts`, state `ASTAR` / `ASTAR_BLOCKED`) as racestack's planners, `/astar/state`
 (JSON), `/astar/path` (nav_msgs/Path). ff_controller follows it with `path_topic:=/behavior_strategy`.
 On bag rec_1202_2102 (moved walls): 2 ms per scan (1300 points), blocked 0.1 % of plans.

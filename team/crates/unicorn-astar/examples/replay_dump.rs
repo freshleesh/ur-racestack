@@ -17,6 +17,11 @@ fn main() {
         (prm.w_offset_qp, prm.w_curv, prm.w_jerk) = (w[0], w[1], w[2]);
     }
     prm.real_curvature = std::env::var("REAL").is_ok();
+    prm.min_curvature = std::env::var("OLD_QP").is_err();
+    prm.kappa_ref = std::env::var("KZERO").is_err();
+    if let Ok(w) = std::env::var("WOFF_MC") {
+        prm.w_offset_mc = w.parse().unwrap();
+    }
     if std::env::var("CROSS").is_ok() {
         prm.no_cross = false;
     }
@@ -25,6 +30,7 @@ fn main() {
     }
     let mut pl = Planner::new(prm);
     let mut seed = None;
+    let mut ms_all: Vec<f64> = Vec::new();
     // frames with raw beams ("laser", "amin", "inc", "ranges") go through the node's point memory (MEM seconds, 0 = off)
     let mem_t: f64 = std::env::var("MEM").ok().map_or(30.0, |m| m.parse().unwrap());
     let mut mem = PointMemory::new(0.05, mem_t, 2);
@@ -49,7 +55,9 @@ fn main() {
                 pts.extend(mem.remembered(t));
             }
         }
+        let t_plan = std::time::Instant::now();
         let plan = pl.plan_from(&track, cs, cd, yaw, sp, &pts);
+        ms_all.push(t_plan.elapsed().as_secs_f64() * 1e3);
         let at = |k: usize| plan.wpnts.get(k).map_or(f64::NAN, |w| w.d_m);
         let mut diff = String::new();
         if let Some(l) = &last {
@@ -74,4 +82,7 @@ fn main() {
         }
         last = Some(plan.corridor.clone());
     }
+    ms_all.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let q = |f: f64| ms_all[((ms_all.len() - 1) as f64 * f) as usize];
+    eprintln!("plan ms: p50 {:.2} p90 {:.2} p99 {:.2} max {:.2} ({} plans)", q(0.5), q(0.9), q(0.99), q(1.0), ms_all.len());
 }
