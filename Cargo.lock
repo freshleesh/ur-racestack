@@ -1704,6 +1704,12 @@ dependencies = [
 [[package]]
 name = "unicorn-obsmap"
 version = "0.1.0"
+dependencies = [
+ "rand 0.8.8",
+ "rand_distr 0.4.3",
+ "serde_json",
+ "unicorn-sim",
+]
 
 [[package]]
 name = "unicorn-overtake"

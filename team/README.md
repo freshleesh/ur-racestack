@@ -112,3 +112,11 @@ Replays of bag_1796389426 / 1796387629 / 1796386713 (`cargo run --release -p uni
 `OBSMAP=cars/nuc14/maps/<map>/<map>.yaml`): the boxes at s 4 and 18 and the board at s 22 are kept through the whole
 pass, no false dynamic frames, A* 3.1-3.4 ms p50 per plan including the map. A new obstacle reaches the planner 3
 scans (75 ms) after it is first seen.
+
+Simulation (`cargo run --release -p unicorn-obsmap --example sim_scenarios -- <map yaml> <global_waypoints.json>`):
+racestack's lidar simulator on our map, a GL-5-like scan (1501 beams, 270 deg, 40 Hz, 1 cm noise) with 2 cm / 0.2 deg
+pose noise, nine scenarios. 2026-12-05: static obstacles kept 100 % of the time (also while hidden, also with 4 cm /
+0.5 deg pose noise), never flagged dynamic; a box removed in view is gone 0.05 s later from 6.4 m, one removed out of
+view as soon as there is a line of sight to it again (2.6 m round the corner); a placed box is in the map 3 scans
+after it is visible; an overtaken car, one stopping and going and one crossing the straight are dynamic 54 / 70 / 48 %
+of the frames they move in (the rest: before the first move is seen), with ghosts at most 7 points for 12 frames.

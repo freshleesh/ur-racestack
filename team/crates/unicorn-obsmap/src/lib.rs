@@ -56,7 +56,8 @@ pub struct Params {
     pub clear_range: f64,
     /// A point closer than this [m] to an occupied cell of the map is a wall.
     pub wall_margin: f64,
-    /// Beams running along an obstacle's surface within this angle [rad] do not clear it.
+    /// Beams running along an obstacle's surface within this angle [rad] do not clear it (0 = off, the default: in
+    /// simulation it kept a removed box in view and the side of a passing car, and did nothing on the bags).
     pub graze: f64,
 }
 
@@ -79,7 +80,7 @@ impl Default for Params {
             range_sigma: 0.02,
             clear_range: 12.0,
             wall_margin: 0.25,
-            graze: 20f64.to_radians(),
+            graze: 0.0, // off: it kept a removed box and a passing car's side (sim 2026-12-05)
         }
     }
 }
@@ -196,7 +197,9 @@ impl ObstacleMap {
             (c.x, c.y, c.last_frame, c.last_t, c.miss) = (x, y, frame, t, 0);
             return;
         }
-        let dynamic = self.near(k, self.p.dyn_join).any(|c| c.dynamic && c.hits >= self.p.confirm_frames);
+        // next to anything dynamic (confirmed or not: a moving face is rarely hit in 3 scans in one cell, and requiring
+        // confirmed neighbours broke the chain, so a driving car turned static again, sim 2026-12-05)
+        let dynamic = self.near(k, self.p.dyn_join).any(|c| c.dynamic);
         self.cells.insert(k, Cell { x, y, hits: 1, last_frame: frame, last_t: t, miss: 0, miss_frame: 0, dynamic });
     }
 
@@ -295,7 +298,10 @@ impl ObstacleMap {
             return;
         }
         let gap = (self.p.cluster_gap.max(self.p.dyn_join) / self.p.cell).ceil() as i64;
-        let static_ok = |c: &Cell, confirm: u32| c.hits >= confirm && !c.dynamic;
+        // the obstacle: its static cells and the cells hit in the last scan (a moving face is never hit in 3 scans, so it
+        // is never confirmed; without it a driving car's cleared trail had nothing to belong to, sim 2026-12-05)
+        let frame = self.frame;
+        let static_ok = |c: &Cell, confirm: u32| !c.dynamic && (c.hits >= confirm || c.last_frame + 1 >= frame);
         let mut done = std::collections::HashSet::new();
         let mut moved: Vec<(i64, i64)> = Vec::new();
         let starts: Vec<(i64, i64)> = self
@@ -329,7 +335,8 @@ impl ObstacleMap {
                 .map(|&(_, r)| r)
                 .collect();
             let n = rec.len();
-            if n >= self.p.moved_min_cells && n as f64 >= self.p.moved_fraction * (members.len() + n) as f64 {
+            let n_conf = members.iter().filter(|k| self.cells[k].hits >= self.p.confirm_frames).count();
+            if n >= self.p.moved_min_cells && n as f64 >= self.p.moved_fraction * (n_conf + n) as f64 {
                 moved.extend(members);
             }
         }
