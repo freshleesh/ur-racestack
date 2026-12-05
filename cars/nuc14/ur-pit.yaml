@@ -128,11 +128,11 @@ slots:
           - {topic: /state_machine, type: std_msgs/msg/String}
       - id: astar
         name: A* local planner (UNICORN)
-        description: "Stays on the raceline (cost = lateral offset), steps around raw lidar points inflated as a Frenet teardrop; smaller margins when nothing gets through, then a stop before the block. State on /astar/state, path on /astar/path."
+        description: "Stays on the raceline (cost = lateral offset), steps around the obstacle map's points (raw scan while it is missing) inflated as a Frenet teardrop; smaller margins when nothing gets through, then a stop before the block. State on /astar/state, path on /astar/path."
         nodes: [astar_planner]
         launch: [ros2, run, unicorn_nodes, astar_planner]
         grace_s: 10
-        requires: [/global_waypoints, /car_state/odom, /scan]
+        requires: [/global_waypoints, /car_state/odom, /scan, /obstacle_map/static, /obstacle_map/walls]
         provides:
           - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 40}
           - {topic: /astar/state, type: std_msgs/msg/String, hz: 40}
@@ -185,6 +185,19 @@ modules:
     requires: [/scan, /car_state/odom_frenet, /global_waypoints]
     provides:
       - {topic: /tracking/obstacles, type: ur_msgs/msg/ObstacleArray, hz: 20}
+  - id: obstacle_map
+    name: Obstacle map (UNICORN)
+    layer: perception
+    description: "Lidar points that are not the map's walls, kept until the lidar sees through them (seen in 3 scans = an obstacle, seen through in 3 = gone); static until a part of it is seen through, then dynamic and not kept. Points beyond the walls ignored. For the A* planner (static/dynamic/walls clouds) and as ur_msgs obstacles."
+    nodes: [obstacle_map]
+    launch: [ros2, run, unicorn_nodes, obstacle_map]
+    requires: [/scan, /map, /car_state/odom, /global_waypoints]
+    provides:
+      - {topic: /obstacle_map/static, type: sensor_msgs/msg/PointCloud2, hz: 40}
+      - {topic: /obstacle_map/dynamic, type: sensor_msgs/msg/PointCloud2, hz: 40}
+      - {topic: /obstacle_map/walls, type: sensor_msgs/msg/PointCloud2, hz: 40}
+      - {topic: /obstacle_map/obstacles, type: ur_msgs/msg/ObstacleArray, hz: 40}
+      - {topic: /obstacle_map/markers, type: visualization_msgs/msg/MarkerArray, hz: 40}
   - id: prediction
     name: Opponent prediction
     layer: perception
@@ -280,6 +293,6 @@ bridge:
     metrics_json: /ur_pit/metrics
     events_text: /ur_pit/events
     overlay_paths: [/ur_pit/local_path, /ur_pit/avoid_path, /ur_pit/recovery_path]
-    overlay_markers: [/ur_pit/obstacles, /astar/costmap]   # /astar/costmap: the A* planner's grid (blocked red, near orange, allowed band grey)
+    overlay_markers: [/ur_pit/obstacles, /astar/costmap, /obstacle_map/markers]   # /astar/costmap: the A* planner's grid (blocked red, near orange, allowed band grey)
     tf_frames: [map, base_link, laser, imu_link]
 

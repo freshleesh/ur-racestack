@@ -15,6 +15,7 @@ panels) and other branches; new work on these folders happens here.
 | `tools/loc_data` | offline localization research (replays, curve maps, figures) | `laptop/loc_data` |
 | `tools/sim` | the old laptop simulator | `laptop/sim` |
 | `crates/unicorn-astar` | A* local planner on the raceline's Frenet frame (node `ros/src/bin/astar_planner.rs`, see below) | new (2026-12-04) |
+| `crates/unicorn-obsmap` | persistent obstacle map from the lidar (node `ros/src/bin/obstacle_map.rs`, see below) | new (2026-12-05) |
 | `maps` | our map folders (grid, locest curves, raceline) | `maps` |
 | `config/sensors_tf.yaml` | our stack's sensor mounts with their calibration history | `src/unicorn_bringup/config` |
 
@@ -56,7 +57,9 @@ to the raceline's own position, heading and curvature at the end. It looks 12 m 
 at most 45 % of the lap). At 4 m/s a 0.36 m step around an obstacle on the line starts 4.4 m before it and is back
 4.2 m after, with 0.16 1/m extra curvature; about 1 ms per plan.
 
-Lidar points are remembered in 5 cm map cells for `memory_time` (30 s, longer than a lap) once seen in
+The obstacles come from the obstacle map (below; `input` = `obstacle_map`, its static and dynamic points are
+obstacles, its wall points walls); while it is missing, from the raw scan. In that fallback lidar points are
+remembered in 5 cm map cells for `memory_time` (30 s, longer than a lap) once seen in
 `memory_min_hits` (2) scans, and forgotten as soon as a beam of a later scan reaches `memory_clear_margin` (0.15 m)
 past them (a moved obstacle, a person that left). So an obstacle hidden behind another one on this lap is still known
 from the last lap (bag_1796389426: the second obstacle on the straight, hidden by the first, made the path pass the
@@ -78,3 +81,32 @@ On bag rec_1202_2102 (moved walls): 2 ms per scan (1300 points), blocked 0.1 % o
 cargo test -p unicorn-astar
 cargo run --release -p unicorn-astar --example replay_dump -- <dump.json>   # frames dumped from a bag
 ```
+
+## Obstacle map (`crates/unicorn-obsmap`, node `obstacle_map`)
+
+The detection owns the scan (2026-12-05, the user's design); the planners read its result.
+
+- Every scan point that is not a wall goes into a 5 cm grid in the map frame. The grid is only an index: each cell
+  keeps its real point, so the output has the lidar's precision.
+- Walls are the map's occupied cells (`/map`, from whichever localization block runs): a point within `wall_margin`
+  (0.25 m) of one is a wall. Points outside the track (the free space connected to the raceline) are ignored: the room
+  beyond the walls, seen through gaps, flickered between static and dynamic.
+- A cell hit in `confirm_frames` (3) scans is an obstacle; one that does not get there is dropped after
+  `pending_frames` (10).
+- An obstacle stays, seen or not (behind the car, hidden by another one), until the lidar sees through it: every beam
+  of a cone around it reaches past it, in `clear_frames` (3) scans. The cone is the cell plus the pose error
+  (`pos_sigma`, `yaw_sigma`) plus the scan's smear at the car's speed, so beams grazing an edge do not clear it; beyond
+  `clear_range` (6 m) nothing is cleared.
+- New obstacles are static at once. When at least `moved_min_cells` (3) and `moved_fraction` (25 %) of an obstacle are
+  seen through within `moved_window` (0.3 s), it moved: the rest of it becomes dynamic, so do new cells next to it, and
+  dynamic cells are not kept (gone `dyn_keep`, 0.2 s, after the last hit). One or two edge cells cleared by pose error
+  are not a move (a static box on the straight turned dynamic and was forgotten after the pass before this rule).
+- Out: `/obstacle_map/static`, `/dynamic`, `/walls` (PointCloud2, map frame), `/obstacle_map/obstacles`
+  (ur_msgs/ObstacleArray: connected groups with is_static / is_visible and their Frenet extent, no velocity),
+  `/obstacle_map/markers` (ur-pit overlay), `/obstacle_map/state`.
+- Open question: where a dynamic obstacle will be (tracking, prediction); the map only says where it is.
+
+Replays of bag_1796389426 / 1796387629 / 1796386713 (`cargo run --release -p unicorn-astar --example replay_dump` with
+`OBSMAP=cars/nuc14/maps/<map>/<map>.yaml`): the boxes at s 4 and 18 and the board at s 22 are kept through the whole
+pass, no false dynamic frames, A* 3.1-3.4 ms p50 per plan including the map. A new obstacle reaches the planner 3
+scans (75 ms) after it is first seen.

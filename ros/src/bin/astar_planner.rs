@@ -8,11 +8,14 @@
 //!      for monitoring; `/astar/costmap` (MarkerArray, map frame, every `costmap_every` plans): blocked cells red,
 //!      cells near obstacles orange, the allowed band of the car's centre grey (ur-pit overlay, RViz).
 //! Plans once per scan. Parameters: the fields of `unicorn_astar::Params` (same names), `scan_range_max`, topics.
+//! Obstacles (2026-12-05): from the obstacle map (`input` = `obstacle_map`, default: `/obstacle_map/static` and
+//! `/dynamic` are obstacles, `/obstacle_map/walls` walls); while those are missing or older than 0.5 s, from the raw
+//! scan with the planner's own point memory (`input` = `scan` always does that).
 
 use futures::executor::LocalPool;
 use r2r::geometry_msgs::msg::{Pose, PoseStamped};
 use r2r::nav_msgs::msg::{Odometry, Path};
-use r2r::sensor_msgs::msg::LaserScan;
+use r2r::sensor_msgs::msg::{LaserScan, PointCloud2};
 use r2r::std_msgs::msg::String as StringMsg;
 use r2r::tf2_msgs::msg::TFMessage;
 use r2r::ur_msgs::msg::{BehaviorStrategy, WpntArray};
@@ -34,6 +37,20 @@ struct State {
     tf: tf::Buffer,
     planner: Planner,
     memory: PointMemory,
+    /// From the obstacle map: (time received, points) of static, dynamic, walls.
+    clouds: [Option<(f64, Vec<(f64, f64)>)>; 3],
+}
+
+/// x, y of a PointCloud2 with float32 x and y fields.
+fn xy_of(m: &PointCloud2) -> Vec<(f64, f64)> {
+    let off = |n: &str| m.fields.iter().find(|f| f.name == n && f.datatype == 7).map(|f| f.offset as usize);
+    let (Some(ox), Some(oy)) = (off("x"), off("y")) else { return Vec::new() };
+    let f = |i: usize| f64::from(f32::from_le_bytes([m.data[i], m.data[i + 1], m.data[i + 2], m.data[i + 3]]));
+    let step = m.point_step as usize;
+    (0..m.width as usize * m.height as usize)
+        .filter(|k| k * step + oy + 4 <= m.data.len())
+        .map(|k| (f(k * step + ox), f(k * step + oy)))
+        .collect()
 }
 
 fn main() -> NodeResult {
@@ -109,6 +126,7 @@ fn main() -> NodeResult {
         car: None,
         seed_s: None,
         tf: tf::Buffer::default(),
+        clouds: [None, None, None],
         memory: PointMemory::new(
             f64_or(&y, "memory_cell", 0.05),
             f64_or(&y, "memory_time", 30.0),
@@ -151,6 +169,16 @@ fn main() -> NodeResult {
         let p = &m.pose.pose;
         s.borrow_mut().car = Some((p.position.x, p.position.y, yaw_from_quat(&p.orientation), m.twist.twist.linear.x));
     })?;
+    let use_map = str_or(&y, "input", "obstacle_map") == "obstacle_map";
+    if use_map {
+        for (i, topic) in ["/obstacle_map/static", "/obstacle_map/dynamic", "/obstacle_map/walls"].into_iter().enumerate() {
+            let (s, c) = (state.clone(), clock.clone());
+            on_msg::<PointCloud2, _>(&mut node, &spawner, topic, QosProfile::default(), move |m| {
+                let (t, _) = now(&mut c.borrow_mut());
+                s.borrow_mut().clouds[i] = Some((t, xy_of(&m)));
+            })?;
+        }
+    }
     let s = state.clone();
     on_msg::<TFMessage, _>(&mut node, &spawner, "/tf", tf::dynamic_qos(), move |m| s.borrow_mut().tf.add(&m.transforms, false))?;
     let s = state.clone();
@@ -173,11 +201,26 @@ fn main() -> NodeResult {
             None => track.frenet(cx, cy),
         };
         st.seed_s = Some(car_s);
+        // obstacles from the obstacle map (fresh), else from this scan with the planner's own memory
+        let (t_chk, _) = now(&mut c.borrow_mut());
+        let fresh = |k: usize| st.clouds[k].as_ref().is_some_and(|(t, _)| t_chk - t < 0.5);
+        let from_map = use_map && fresh(0) && fresh(2);
         let (sn, cs) = lp[2].sin_cos();
         let rmax = f64::from(m.range_max).min(range_max);
         let mut pts = Vec::with_capacity(m.ranges.len() / 2);
         let mut mem_in = Vec::with_capacity(m.ranges.len() / 2);
-        for (k, &r) in m.ranges.iter().enumerate() {
+        let mut n_obstacles = None;
+        if from_map {
+            let get = |k: usize| st.clouds[k].as_ref().map_or(&[][..], |(_, v)| &v[..]);
+            for &(x, y) in get(0).iter().chain(get(1)) {
+                pts.push(track.frenet(x, y));
+            }
+            n_obstacles = Some(pts.len());
+            for &(x, y) in get(2) {
+                pts.push(track.frenet(x, y));
+            }
+        }
+        for (k, &r) in m.ranges.iter().enumerate().filter(|_| !from_map) {
             let r = f64::from(r);
             if !(r.is_finite() && r > f64::from(m.range_min).max(0.05) && r < rmax) {
                 continue;
@@ -191,13 +234,15 @@ fn main() -> NodeResult {
             pts.push((ps, pd));
             mem_in.push((x, y, ps, pd));
         }
-        // forget what this scan sees through (moved obstacles), then remember what it hit
-        st.memory.clear_seen((lp[0], lp[1], lp[2]), f64::from(m.angle_min), f64::from(m.angle_increment), &m.ranges, rmax, mem_margin);
-        for (x, y, ps, pd) in mem_in {
-            st.memory.add(t_scan, x, y, ps, pd);
+        if !from_map {
+            // forget what this scan sees through (moved obstacles), then remember what it hit
+            st.memory.clear_seen((lp[0], lp[1], lp[2]), f64::from(m.angle_min), f64::from(m.angle_increment), &m.ranges, rmax, mem_margin);
+            for (x, y, ps, pd) in mem_in {
+                st.memory.add(t_scan, x, y, ps, pd);
+            }
+            pts.extend(st.memory.remembered(t_scan));
         }
-        pts.extend(st.memory.remembered(t_scan));
-        let plan = st.planner.plan_from(track, car_s, car_d, Some(yaw), v, &pts);
+        let plan = st.planner.plan_split(track, car_s, car_d, Some(yaw), v, &pts, n_obstacles);
         let (t_now, _) = now(&mut c.borrow_mut());
         let strategy = CoreStrategy {
             local_wpnts: plan.wpnts.clone(),
@@ -220,13 +265,14 @@ fn main() -> NodeResult {
         let ms = t0.elapsed().as_secs_f64() * 1e3;
         let _ = mon.publish(&StringMsg {
             data: format!(
-                "{{\"s\":{car_s:.2},\"d\":{car_d:.3},\"v\":{v:.2},\"points\":{},\"blocked_cells\":{},\"max_offset\":{:.3},\"blocked_at\":{},\"expanded\":{},\"margin\":{:.2},\"ms\":{ms:.2}}}",
+                "{{\"s\":{car_s:.2},\"d\":{car_d:.3},\"v\":{v:.2},\"points\":{},\"blocked_cells\":{},\"max_offset\":{:.3},\"blocked_at\":{},\"expanded\":{},\"margin\":{:.2},\"input\":\"{}\",\"ms\":{ms:.2}}}",
                 pts.len(),
                 plan.blocked_cells,
                 plan.max_offset,
                 plan.blocked_at.map_or("null".to_string(), |b| format!("{b:.2}")),
                 plan.expanded,
-                plan.margin_scale
+                plan.margin_scale,
+                if from_map { "obstacle_map" } else { "scan" }
             ),
         });
         if n_plans % costmap_every == 0 {

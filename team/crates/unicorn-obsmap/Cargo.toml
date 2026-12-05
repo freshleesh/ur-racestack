@@ -1,0 +1,8 @@
+[package]
+name = "unicorn-obsmap"
+description = "UNICORN Racing: persistent obstacle map from the lidar (kept until seen through, static until it moves)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

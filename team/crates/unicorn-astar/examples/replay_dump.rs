@@ -3,6 +3,46 @@
 //!     cargo run -p unicorn-astar --example replay_dump -- <dump.json>
 use unicorn_astar::{Params, Planner, PointMemory, Track};
 use std::io::Write;
+use unicorn_obsmap::{ObstacleMap, Params as MapParams, Scan, WallField};
+
+/// The map's walls from a map_server yaml + pgm (P5): dark = occupied, mid grey = unknown.
+fn load_walls(yaml: &str) -> WallField {
+    let y = std::fs::read_to_string(yaml).unwrap();
+    let get = |k: &str| y.lines().find(|l| l.starts_with(k)).unwrap().split_once(':').unwrap().1.trim().to_string();
+    let res: f64 = get("resolution").parse().unwrap();
+    let o: Vec<f64> = get("origin").trim_matches(|c| c == '[' || c == ']').split(',').map(|v| v.trim().parse().unwrap()).collect();
+    let img = std::path::Path::new(yaml).parent().unwrap().join(get("image"));
+    let b = std::fs::read(img).unwrap();
+    // header: P5, comments, width height, maxval, one whitespace, then the pixels
+    let mut tok = Vec::new();
+    let mut i = 2;
+    while tok.len() < 3 {
+        while b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if b[i] == b'#' {
+            while b[i] != b'\n' {
+                i += 1;
+            }
+            continue;
+        }
+        let st = i;
+        while !b[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        tok.push(std::str::from_utf8(&b[st..i]).unwrap().parse::<usize>().unwrap());
+    }
+    let (w, h) = (tok[0], tok[1]);
+    let px = &b[i + 1..i + 1 + w * h];
+    let mut data = vec![0i8; w * h];
+    for r in 0..h {
+        for c in 0..w {
+            let occ = (255.0 - f64::from(px[r * w + c])) / 255.0;
+            data[(h - 1 - r) * w + c] = if occ > 0.65 { 100 } else if occ < 0.196 { 0 } else { -1 };
+        }
+    }
+    WallField::new(w, h, res, o[0], o[1], &data)
+}
 use unicorn_core::wpnt::Wpnt;
 
 fn main() {
@@ -38,6 +78,14 @@ fn main() {
     let mem_t: f64 = std::env::var("MEM").ok().map_or(30.0, |m| m.parse().unwrap());
     let mut mem = PointMemory::new(0.05, mem_t, 2);
     let mut all = std::env::var("DUMP_ALL").ok().map(|p| std::fs::File::create(p).unwrap());
+    // OBSMAP=<map yaml>: obstacles from the obstacle map (as the obstacle_map node), walls from the map
+    let walls_field = std::env::var("OBSMAP").ok().map(|p| {
+        let mut f = load_walls(&p);
+        f.set_track(&wpnts.iter().map(|w| (w.x_m, w.y_m)).collect::<Vec<_>>());
+        f
+    });
+    let mut obsmap = ObstacleMap::new(MapParams::default());
+    let mut map_out = std::env::var("DUMP_MAP").ok().map(|p| std::fs::File::create(p).unwrap());
     let mut last: Option<Vec<(f64, f64, f64)>> = None;
     for (n, f) in v["frames"].as_array().unwrap().iter().enumerate() {
         let (x, y, sp) = (f["x"].as_f64().unwrap(), f["y"].as_f64().unwrap(), f["v"].as_f64().unwrap());
@@ -59,7 +107,31 @@ fn main() {
             }
         }
         let t_plan = std::time::Instant::now();
-        let plan = pl.plan_from(&track, cs, cd, yaw, sp, &pts);
+        let mut n_obst = None;
+        if let (Some(wf), Some(l), Some(r)) = (walls_field.as_ref(), f["laser"].as_array(), f["ranges"].as_array()) {
+            let ranges: Vec<f32> = r.iter().map(|v| v.as_f64().unwrap() as f32).collect();
+            let scan = Scan {
+                t: f["t"].as_f64().unwrap(),
+                laser: (l[0].as_f64().unwrap(), l[1].as_f64().unwrap(), l[2].as_f64().unwrap()),
+                angle_min: f["amin"].as_f64().unwrap(),
+                angle_inc: f["inc"].as_f64().unwrap(),
+                ranges: &ranges,
+                range_min: 0.05,
+                range_max: 8.0,
+                speed: sp,
+                scan_time: 0.025,
+            };
+            let walls = obsmap.update(&scan, Some(wf));
+            let (st, dy) = (obsmap.static_points(), obsmap.dynamic_points());
+            pts = st.iter().chain(&dy).map(|&(x, y)| track.frenet(x, y)).collect();
+            n_obst = Some(pts.len());
+            pts.extend(walls.iter().map(|&(x, y)| track.frenet(x, y)));
+            if let Some(file) = map_out.as_mut() {
+                let j = |v: &[(f64, f64)]| v.iter().map(|p| format!("[{:.3},{:.3}]", p.0, p.1)).collect::<Vec<_>>().join(",");
+                writeln!(file, "{{\"t\":{},\"static\":[{}],\"dynamic\":[{}],\"walls\":{}}}", scan.t, j(&st), j(&dy), walls.len()).unwrap();
+            }
+        }
+        let plan = pl.plan_split(&track, cs, cd, yaw, sp, &pts, n_obst);
         ms_all.push(t_plan.elapsed().as_secs_f64() * 1e3);
         let at = |k: usize| plan.wpnts.get(k).map_or(f64::NAN, |w| w.d_m);
         let mut diff = String::new();

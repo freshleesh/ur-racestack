@@ -10,3 +10,4 @@ unicorn-core = { path = "../../../crates/unicorn-core" }
 
 [dev-dependencies]
 serde_json.workspace = true
+unicorn-obsmap = { path = "../unicorn-obsmap" }

@@ -1628,6 +1628,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "unicorn-core",
+ "unicorn-obsmap",
 ]
 
 [[package]]
@@ -1699,6 +1700,10 @@ dependencies = [
  "unicorn-sim",
  "unicorn-zoo",
 ]
+
+[[package]]
+name = "unicorn-obsmap"
+version = "0.1.0"
 
 [[package]]
 name = "unicorn-overtake"

@@ -421,6 +421,14 @@ impl Planner {
 
     /// As `plan`, with the car's heading [rad, map frame]: the path then starts in the car's direction.
     pub fn plan_from(&mut self, track: &Track, car_s: f64, car_d: f64, heading: Option<f64>, v: f64, points: &[(f64, f64)]) -> Plan {
+        self.plan_split(track, car_s, car_d, heading, v, points, None)
+    }
+
+    /// As `plan_from`, with the points already told apart by the obstacle map (2026-12-05): `points[..n]` are
+    /// obstacles (teardrops), `points[n..]` walls (circles, weak soft cost). With `None` a point is a wall when it lies
+    /// within `wall_ignore` of the raceline's track width (raw lidar).
+    #[allow(clippy::too_many_arguments)]
+    pub fn plan_split(&mut self, track: &Track, car_s: f64, car_d: f64, heading: Option<f64>, v: f64, points: &[(f64, f64)], n_obstacles: Option<usize>) -> Plan {
         let steps = if self.params.margin_steps.is_empty() { vec![1.0] } else { self.params.margin_steps.clone() };
         let mut expanded = 0;
         let mut last = None;
@@ -428,7 +436,7 @@ impl Planner {
             let mut p = self.params.clone();
             p.obstacle_margin *= k;
             p.wall_margin *= k;
-            let (mut plan, prev) = self.plan_once(&p, track, car_s, car_d, heading, v, points);
+            let (mut plan, prev) = self.plan_once(&p, track, car_s, car_d, heading, v, points, n_obstacles);
             expanded += plan.expanded;
             plan.expanded = expanded;
             plan.margin_scale = k;
@@ -445,7 +453,7 @@ impl Planner {
 
     /// One search with the margins of `p`; returns the plan and its `(s, d)` for `w_prev`.
     #[allow(clippy::too_many_arguments)]
-    fn plan_once(&self, p: &Params, track: &Track, car_s: f64, car_d: f64, heading: Option<f64>, v: f64, points: &[(f64, f64)]) -> (Plan, Vec<(f64, f64)>) {
+    fn plan_once(&self, p: &Params, track: &Track, car_s: f64, car_d: f64, heading: Option<f64>, v: f64, points: &[(f64, f64)], n_obstacles: Option<usize>) -> (Plan, Vec<(f64, f64)>) {
         let mut p = p.clone();
         let va = v.abs();
         p.tail_in = p.tail_in.max(va * p.tail_time_in);
@@ -483,7 +491,7 @@ impl Planner {
         let reach_fwd = r.max(p.tail_out) + band;
         let mut count = vec![0u16; ns * nd];
         let mut near = vec![0.0f64; ns * nd];
-        for &(s, d) in points {
+        for (pi, &(s, d)) in points.iter().enumerate() {
             let u = track.ahead(s, car_s);
             // behind the car as far as a passed obstacle's exit tail still reaches ahead of it: dropping it at
             // `behind` cut the tail and the path jumped back to the line (2026-12-04, the user's finding)
@@ -494,7 +502,10 @@ impl Planner {
                 continue; // inside the car's own footprint
             }
             let (dl, dr, _) = track.at(s);
-            let wall = d >= dl - p.wall_ignore || d <= -(dr - p.wall_ignore);
+            let wall = match n_obstacles {
+                Some(n) => pi >= n,
+                None => d >= dl - p.wall_ignore || d <= -(dr - p.wall_ignore),
+            };
             let (tail_in, tail_out, near_w) = if wall { (0.0, 0.0, p.w_near_wall) } else { (p.tail_in, p.tail_out, 1.0) };
             let i0 = ((u - reach_back) / p.ds).floor().max(0.0) as usize;
             let i1 = (((u + reach_fwd) / p.ds).ceil().max(0.0) as usize).min(ns - 1);

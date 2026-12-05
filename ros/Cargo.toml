@@ -31,6 +31,7 @@ unicorn-zoo = { path = "../crates/unicorn-zoo" }
 unicorn-next = { path = "../crates/unicorn-next" }
 unicorn-slam = { path = "../crates/unicorn-slam" }
 unicorn-astar = { path = "../team/crates/unicorn-astar" }   # UNICORN Racing: A* local planner (astar_planner)
+unicorn-obsmap = { path = "../team/crates/unicorn-obsmap" }   # UNICORN Racing: persistent obstacle map (obstacle_map)
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["float_roundtrip"] }  # exact float parsing like Python json; must not depend on which crates are built together
 
