@@ -100,6 +100,7 @@ fn main() -> NodeResult {
         moved_fraction: f64_or(&y, "moved_fraction", d.moved_fraction),
         moved_window: f64_or(&y, "moved_window", d.moved_window),
         moved_range: f64_or(&y, "moved_range", d.moved_range),
+        moved_min_hits: i64_or(&y, "moved_min_hits", i64::from(d.moved_min_hits)).max(1) as u32,
     };
     let range_max = f64_or(&y, "scan_range_max", 12.0); // the A* plans 12 m ahead
     let odom_t = str_or(&y, "odom_topic", "/car_state/odom");

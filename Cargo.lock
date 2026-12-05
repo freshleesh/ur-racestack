@@ -1708,6 +1708,8 @@ dependencies = [
  "rand 0.8.8",
  "rand_distr 0.4.3",
  "serde_json",
+ "unicorn-astar",
+ "unicorn-core",
  "unicorn-sim",
 ]
 

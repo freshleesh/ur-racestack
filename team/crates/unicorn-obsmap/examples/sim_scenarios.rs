@@ -8,7 +8,55 @@ use rand_distr::{Distribution, Normal};
 use std::f64::consts::PI;
 use std::io::Write;
 use unicorn_obsmap::{ObstacleMap, Params, Scan, WallField};
+use unicorn_astar::{Params as PlanParams, Planner, Track};
+use unicorn_core::wpnt::Wpnt;
 use unicorn_sim::{GridMap, ScanSimulator};
+
+/// Separating-axis test of two convex quadrilaterals.
+fn overlap(a: &[(f64, f64); 4], b: &[(f64, f64); 4]) -> bool {
+    for poly in [a, b] {
+        for i in 0..4 {
+            let (p, q) = (poly[i], poly[(i + 1) % 4]);
+            let (nx, ny) = (q.1 - p.1, p.0 - q.0);
+            let proj = |v: &[(f64, f64); 4]| v.iter().map(|c| c.0 * nx + c.1 * ny).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
+            let (a0, a1) = proj(a);
+            let (b0, b1) = proj(b);
+            if a1 < b0 || b1 < a0 {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn seg_dist(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let t = (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / (dx * dx + dy * dy).max(1e-12)).clamp(0.0, 1.0);
+    (p.0 - a.0 - t * dx).hypot(p.1 - a.1 - t * dy)
+}
+
+/// Gap between two quadrilaterals (0 when they overlap).
+fn gap(a: &[(f64, f64); 4], b: &[(f64, f64); 4]) -> f64 {
+    if overlap(a, b) {
+        return 0.0;
+    }
+    let mut g = f64::INFINITY;
+    for (u, v) in [(a, b), (b, a)] {
+        for &pt in u.iter() {
+            for i in 0..4 {
+                g = g.min(seg_dist(pt, v[i], v[(i + 1) % 4]));
+            }
+        }
+    }
+    g
+}
+
+/// The car's body: 0.5 x 0.3 m, its centre 0.15 m ahead of base_link.
+fn body(c: [f64; 3]) -> [(f64, f64); 4] {
+    let (cx, cy) = (c[0] + 0.15 * c[2].cos(), c[1] + 0.15 * c[2].sin());
+    let (co, si) = (c[2].cos(), c[2].sin());
+    [(0.25, 0.15), (-0.25, 0.15), (-0.25, -0.15), (0.25, -0.15)].map(|(u, v)| (cx + co * u - si * v, cy + si * u + co * v))
+}
 
 const LASER_X: f64 = 0.27;
 const BEAMS: usize = 1501;
@@ -218,12 +266,34 @@ fn main() {
     let mut walls = WallField::new(map.width, map.height, map.resolution, map.origin_x, map.origin_y, &data);
     walls.set_track(&line.x.iter().zip(&line.y).map(|(&x, &y)| (x, y)).collect::<Vec<_>>());
 
+    // CLOSED=1: the A* planner (on the obstacle map) drives the car; else the car follows its scripted line
+    let closed = std::env::var("CLOSED").is_ok();
+    let wj: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&a[2]).unwrap()).unwrap();
+    let wpnts: Vec<Wpnt> = serde_json::from_value(wj["global_traj_wpnts_iqp"]["wpnts"].clone()).unwrap();
+    let track = Track::new(&wpnts).unwrap();
+    let only = std::env::var("ONLY").ok();
     for sc in scenarios(&line) {
+        if only.as_ref().is_some_and(|o| !sc.name.starts_with(o.as_str())) {
+            continue;
+        }
+        let mut ego = line.pose(sc.s0, &*sc.ego_d);
+        let mut ego_v = sc.speed;
+        let mut planner = Planner::new(PlanParams::default());
+        let mut path: Vec<(f64, f64)> = Vec::new();
+        let (mut hits_obs, mut hits_wall, mut blocked, mut was_hit) = (0u32, 0u32, 0u32, false);
+        let mut min_gap = f64::INFINITY;
+        let mut plan_ms: Vec<f64> = Vec::new();
+        let mut travelled = 0.0;
+        // truth (static / moving now / stopped but moves) x label (static / dynamic / not in the map)
+        let mut conf = [[0u32; 3]; 3];
         let mut rng = rand_chacha_seed();
         let rn = Normal::new(0.0, 0.01).unwrap();
         let pn = Normal::new(0.0, sc.pos_sigma).unwrap();
         let yn = Normal::new(0.0, sc.yaw_sigma_deg.to_radians()).unwrap();
         let mut prm = Params::default();
+    if let Ok(g) = std::env::var("MOVED_HITS") {
+        prm.moved_min_hits = g.parse().unwrap();
+    }
     if let Ok(g) = std::env::var("GRAZE_DEG") {
         prm.graze = g.parse::<f64>().unwrap().to_radians();
     }
@@ -243,8 +313,12 @@ fn main() {
         let mut ms = Vec::new();
         for k in 0..frames {
             let t = k as f64 * DT;
-            let s_car = sc.ego_s.as_ref().map_or(sc.s0 + sc.speed * t, |f| f(t));
-            let car = line.pose(s_car, &*sc.ego_d);
+            let car = if closed {
+                ego
+            } else {
+                let s_car = sc.ego_s.as_ref().map_or(sc.s0 + sc.speed * t, |f| f(t));
+                line.pose(s_car, &*sc.ego_d)
+            };
             let laser = [car[0] + LASER_X * car[2].cos(), car[1] + LASER_X * car[2].sin(), car[2]];
             let mut ranges = vec![0.0; BEAMS];
             scanner.scan_into(&map, laser, &mut ranges);
@@ -275,9 +349,64 @@ fn main() {
             let est = [laser[0] + pn.sample(&mut rng), laser[1] + pn.sample(&mut rng), laser[2] + yn.sample(&mut rng)];
             let scan = Scan { t, laser: (est[0], est[1], est[2]), angle_min: -fov / 2.0, angle_inc: inc, ranges: &noisy, range_min: 0.05, range_max: 12.0, speed: sc.speed, scan_time: DT };
             let t0 = std::time::Instant::now();
-            m.update(&scan, Some(&walls));
+            let wall_pts = m.update(&scan, Some(&walls));
             ms.push(t0.elapsed().as_secs_f64() * 1e3);
             let (stat, dynp) = (m.static_points(), m.dynamic_points());
+            // ground truth vs the map's label, for every obstacle in view (after 3 scans in view: the confirmation)
+            for (oi, o) in sc.obstacles.iter().enumerate() {
+                let Some(p) = poses[oi] else { continue };
+                if !visible[oi] || seen_frames[oi] < 3 {
+                    continue;
+                }
+                let truth = if !o.ever_moves { 0 } else if (o.moving)(t) { 1 } else { 2 };
+                let (ns, nd) = (stat.iter().filter(|&&q| o.contains(p, q, 0.08)).count(), dynp.iter().filter(|&&q| o.contains(p, q, 0.08)).count());
+                let label = if ns + nd == 0 { 2 } else if nd > ns { 1 } else { 0 };
+                conf[truth][label] += 1;
+            }
+            if closed {
+                // the planner sees the estimated pose, the car moves for real
+                let ce = [est[0] - LASER_X * est[2].cos(), est[1] - LASER_X * est[2].sin(), est[2]];
+                let (cs, cd) = track.frenet(ce[0], ce[1]);
+                let mut pts: Vec<(f64, f64)> = stat.iter().chain(&dynp).map(|&(x, y)| track.frenet(x, y)).collect();
+                let n_obst = pts.len();
+                pts.extend(wall_pts.iter().map(|&(x, y)| track.frenet(x, y)));
+                let tp = std::time::Instant::now();
+                let plan = planner.plan_split(&track, cs, cd, Some(ce[2]), ego_v, &pts, Some(n_obst));
+                plan_ms.push(tp.elapsed().as_secs_f64() * 1e3 + ms[ms.len() - 1]);
+                blocked += u32::from(plan.blocked_at.is_some());
+                path = plan.wpnts.iter().map(|w| (w.x_m, w.y_m)).collect();
+                // speed: the plan's 0.5 m ahead, 3 m/s^2 up, 6 m/s^2 down
+                let wv = plan.wpnts.get(5.min(plan.wpnts.len().saturating_sub(1))).map_or(0.0, |w| w.vx_mps);
+                ego_v += (wv - ego_v).clamp(-6.0 * DT, 3.0 * DT);
+                ego_v = ego_v.max(0.0);
+                // drive it like the controller does: pure pursuit on the path (lookahead max(0.6, 0.35 v) m from the
+                // estimated pose), bicycle kinematics (wheelbase 0.33 m, steering within 0.38 rad)
+                let look = (0.35 * ego_v).max(0.6);
+                let tgt = path.iter().find(|q| (q.0 - ce[0]).hypot(q.1 - ce[1]) >= look).or(path.last()).copied().unwrap_or((ce[0], ce[1]));
+                let alpha = (tgt.1 - ce[1]).atan2(tgt.0 - ce[0]) - ce[2];
+                let ld = (tgt.0 - ce[0]).hypot(tgt.1 - ce[1]).max(0.1);
+                let steer = (2.0 * 0.33 * alpha.sin() / ld).atan().clamp(-0.38, 0.38);
+                let yaw = ego[2] + ego_v / 0.33 * steer.tan() * DT;
+                let next = [ego[0] + ego_v * DT * yaw.cos(), ego[1] + ego_v * DT * yaw.sin(), yaw];
+                travelled += (next[0] - ego[0]).hypot(next[1] - ego[1]);
+                ego = next;
+                // collisions: obstacles (true shapes) and walls
+                let b = body(car);
+                let mut hit = false;
+                for (o, p) in sc.obstacles.iter().zip(&poses) {
+                    if let Some(p) = *p {
+                        let g = gap(&b, &o.corners(p));
+                        min_gap = min_gap.min(g);
+                        hit |= g == 0.0;
+                    }
+                }
+                let wall = b.iter().any(|&(x, y)| map.distance_at(x, y) < 0.02);
+                hits_wall += u32::from(wall);
+                if hit && !was_hit {
+                    hits_obs += 1;
+                }
+                was_hit = hit;
+            }
             if let Ok(dbg) = std::env::var("DEBUG_AT") {
                 let (dn, dt) = dbg.split_once('@').unwrap();
                 if sc.name.starts_with(dn) && (t - dt.parse::<f64>().unwrap()).abs() < DT / 2.0 {
@@ -367,7 +496,8 @@ fn main() {
             if let Some(f) = out.as_mut() {
                 let j = |v: &[(f64, f64)]| v.iter().map(|q| format!("[{:.3},{:.3}]", q.0, q.1)).collect::<Vec<_>>().join(",");
                 let obs: Vec<String> = sc.obstacles.iter().zip(&poses).filter_map(|(o, p)| p.map(|p| format!("{{\"c\":[{}],\"moving\":{}}}", o.corners(p).iter().map(|c| format!("[{:.3},{:.3}]", c.0, c.1)).collect::<Vec<_>>().join(","), (o.moving)(t)))).collect();
-                writeln!(f, "{{\"sc\":\"{}\",\"t\":{t:.3},\"car\":[{:.3},{:.3},{:.4}],\"static\":[{}],\"dynamic\":[{}],\"obs\":[{}]}}", sc.name, car[0], car[1], car[2], j(&stat), j(&dynp), obs.join(",")).unwrap();
+                let scan_pts: Vec<(f64, f64)> = ranges.iter().enumerate().step_by(4).filter(|(_, r)| **r < 12.0).map(|(b, r)| { let an = laser[2] - fov / 2.0 + b as f64 * inc; (laser[0] + r * an.cos(), laser[1] + r * an.sin()) }).collect();
+                writeln!(f, "{{\"sc\":\"{}\",\"closed\":{closed},\"t\":{t:.3},\"car\":[{:.3},{:.3},{:.4}],\"v\":{:.2},\"static\":[{}],\"dynamic\":[{}],\"walls\":[{}],\"scan\":[{}],\"path\":[{}],\"obs\":[{}]}}", sc.name, car[0], car[1], car[2], ego_v, j(&stat), j(&dynp), j(&wall_pts), j(&scan_pts), j(&path), obs.join(",")).unwrap();
             }
         }
         for (oi, tr, _) in &removed_open {
@@ -390,6 +520,20 @@ fn main() {
             ms[ms.len() / 2],
             ms[ms.len() - 1]
         );
+        let row = |r: [u32; 3]| {
+            let n = r.iter().sum::<u32>();
+            if n == 0 { "-".to_string() } else { format!("static {:.0}% / dynamic {:.0}% / missing {:.0}% ({} frames)", 100.0 * f64::from(r[0]) / f64::from(n), 100.0 * f64::from(r[1]) / f64::from(n), 100.0 * f64::from(r[2]) / f64::from(n), n) }
+        };
+        println!("   truth static  -> {}", row(conf[0]));
+        println!("   truth moving  -> {}", row(conf[1]));
+        println!("   truth stopped -> {}", row(conf[2]));
+        if closed {
+            plan_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            println!(
+                "   closed loop: obstacle hits {} | wall frames {} | min gap to an obstacle {:.2} m | blocked plans {} | {:.1} m at {:.1} m/s mean | map + plan ms p50 {:.2} max {:.2}",
+                hits_obs, hits_wall, min_gap, blocked, travelled, travelled / sc.seconds, plan_ms[plan_ms.len() / 2], plan_ms[plan_ms.len() - 1]
+            );
+        }
         for e in events {
             println!("   {e}");
         }

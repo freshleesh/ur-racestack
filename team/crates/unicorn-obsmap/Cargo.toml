@@ -12,3 +12,5 @@ unicorn-sim = { path = "../../../crates/unicorn-sim" }
 serde_json.workspace = true
 rand.workspace = true
 rand_distr.workspace = true
+unicorn-astar = { path = "../unicorn-astar" }
+unicorn-core = { path = "../../../crates/unicorn-core" }

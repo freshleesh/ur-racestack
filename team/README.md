@@ -120,3 +120,13 @@ pose noise, nine scenarios. 2026-12-05: static obstacles kept 100 % of the time 
 view as soon as there is a line of sight to it again (2.6 m round the corner); a placed box is in the map 3 scans
 after it is visible; an overtaken car, one stopping and going and one crossing the straight are dynamic 54 / 70 / 48 %
 of the frames they move in (the rest: before the first move is seen), with ghosts at most 7 points for 12 frames.
+
+Ground truth and the planner in the loop (2026-12-05, `sim_scenarios`; `CLOSED=1` lets the A* planner on the obstacle
+map drive the car with pure pursuit and bicycle kinematics; `team/tools/sim_render.py` makes GIFs of the frames).
+Frames in view, after the 3-scan confirmation, all nine scenarios:
+- static obstacles: labelled static 97-99 %, dynamic 0 % (1204 frames closed loop), missing 1-3 % (edges).
+- moving obstacles: labelled dynamic 51 % closed loop / 63 % open loop; the rest static or missing, mostly before the
+  first move is seen and on an object crossing the line of sight (0 % dynamic in the closed loop).
+- stopped (moved before): kept dynamic 65-100 %.
+- closed loop: no obstacle hit in 8 scenarios; the crossing object hits the car from the side (no prediction yet);
+  map + plan 1.2-1.8 ms p50, under 3.5 ms max.

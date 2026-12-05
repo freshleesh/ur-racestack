@@ -46,6 +46,9 @@ pub struct Params {
     /// removes the cell but is not taken as a move (pose noise at 8 m flagged a static board dynamic, bag_1796386713).
     pub moved_window: f64,
     pub moved_range: f64,
+    /// Cells hit in at least this many scans count as evidence when seen through (a moving face rarely reaches the
+    /// confirmation's 3 scans in one cell).
+    pub moved_min_hits: u32,
     /// Pose errors of the scan in the map: position [m], heading [rad]; range noise [m].
     pub pos_sigma: f64,
     pub yaw_sigma: f64,
@@ -75,6 +78,7 @@ impl Default for Params {
             moved_fraction: 0.25,
             moved_window: 0.3,
             moved_range: 6.0,
+            moved_min_hits: 2,
             pos_sigma: 0.03,
             yaw_sigma: 0.3f64.to_radians(),
             range_sigma: 0.02,
@@ -286,7 +290,7 @@ impl ObstacleMap {
         for k in gone {
             if let Some(c) = self.cells.remove(&k) {
                 let near = (c.x - lx).hypot(c.y - ly) <= self.p.moved_range;
-                if c.hits >= self.p.confirm_frames && !c.dynamic && near {
+                if c.hits >= self.p.moved_min_hits && !c.dynamic && near {
                     self.recent.push((t, k));
                     any = true;
                 }
