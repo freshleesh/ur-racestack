@@ -374,6 +374,14 @@ fn main() {
                 let plan = planner.plan_split(&track, cs, cd, Some(ce[2]), ego_v, &pts, Some(n_obst));
                 plan_ms.push(tp.elapsed().as_secs_f64() * 1e3 + ms[ms.len() - 1]);
                 blocked += u32::from(plan.blocked_at.is_some());
+                if let Ok(dbg) = std::env::var("CORRIDOR_AT") {
+                    let (dn, dt) = dbg.split_once('@').unwrap();
+                    if sc.name.starts_with(dn) && (t - dt.parse::<f64>().unwrap()).abs() < DT / 2.0 {
+                        for (i, (c, w)) in plan.corridor.iter().zip(&plan.wpnts).enumerate().take(30) {
+                            eprintln!("col {i:2} s {:.2} A* {:+.2} lo {:+.2} hi {:+.2} -> d {:+.3}", w.s_m, c.0, c.1, c.2, w.d_m);
+                        }
+                    }
+                }
                 path = plan.wpnts.iter().map(|w| (w.x_m, w.y_m)).collect();
                 // speed: the plan's 0.5 m ahead, 3 m/s^2 up, 6 m/s^2 down
                 let wv = plan.wpnts.get(5.min(plan.wpnts.len().saturating_sub(1))).map_or(0.0, |w| w.vx_mps);

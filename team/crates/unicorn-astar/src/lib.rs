@@ -629,6 +629,9 @@ impl Planner {
         let n = cells.len();
         let mut lo = vec![0.0; n];
         let mut hi = vec![0.0; n];
+        // the whole free run around the A* cell per column (outside the hard core), for the heading cone below
+        let mut free_lo = vec![0.0; n];
+        let mut free_hi = vec![0.0; n];
         for (k, &(i, j)) in cells.iter().enumerate() {
             let open = |jj: usize| free(i, jj) || (i == 0 && jj == j);
             let (mut a, mut b) = (j, j);
@@ -638,14 +641,13 @@ impl Planner {
             while b + 1 < nd && open(b + 1) {
                 b += 1;
             }
+            (free_lo[k], free_hi[k]) = (d_of(a), d_of(b));
             // narrowed to the comfortable cells (soft cost below near_tight): the run nearest the A* cell
             let calm = |jj: usize| near[idx(i, jj)] < p.near_tight;
-            // the run the last plan went through, if it is in this free run: two runs of about equal cost (an A* cell
-            // that flips with scan noise) swung a standing car's path by 8 cm at every plan (astarbug, 2026-12-05)
-            let jt = prev_d[i]
-                .map(|pd| ((pd - d_lo) / p.dd).round())
-                .filter(|&c| c >= a as f64 && c <= b as f64)
-                .map_or(j, |c| c as usize);
+            // the run nearest the A* cell, and always holding it: the A* path is feasible and continuous, so a corridor
+            // that holds it is too. Preferring the last plan's run (4fcf89e) could pick a run on the other side for a
+            // single column and force the path through it: spikes, "spaghetti" in the closed-loop sim (2026-12-06).
+            let jt = j;
             let mut pick: Option<(usize, usize, usize)> = None; // (distance to j, first, last)
             let mut jj = a;
             while jj <= b {
@@ -661,10 +663,13 @@ impl Planner {
                 }
                 jj += 1;
             }
-            // near the car the whole free run: the path must be able to start where the car is
-            if (k as f64) * p.ds >= (0.4 * v.abs()).max(1.0) {
-                if let Some((_, ca, cb)) = pick {
-                    (a, b) = (ca, cb);
+            // within 0.5 m of the car the whole free run (the start funnel brings the path out from where the car is;
+            // the 0.4 s of driving used before left 2 m at 5 m/s without the soft clearance, and the car clipped a box
+            // in the closed-loop sim, 2026-12-06). A comfortable run more than 0.12 m from the A* cell (on the other side
+            // of something) is stretched to hold it, so the corridor stays continuous; a nearer one is kept as it is.
+            if (k as f64) * p.ds >= 0.5 {
+                if let Some((dist, ca, cb)) = pick {
+                    (a, b) = if dist as f64 * p.dd > 0.12 { (ca.min(j), cb.max(j)) } else { (ca, cb) };
                 }
             }
             lo[k] = d_of(a);
@@ -688,11 +693,13 @@ impl Planner {
             }
             let dc = car_d + u * slope_h;
             let w = 0.3 * u;
+            // never past the free run: the cone ran over a car stopped 1 m ahead and the path passed 6 cm from it
+            // (closed-loop sim, opponent stop-and-go, 2026-12-06)
             if dc - w < lo[k] && dc <= hi[k] + w {
-                lo[k] = lo[k].min(dc - w);
+                lo[k] = lo[k].min((dc - w).max(free_lo[k]));
             }
             if dc + w > hi[k] && dc >= lo[k] - w {
-                hi[k] = hi[k].max(dc + w);
+                hi[k] = hi[k].max((dc + w).min(free_hi[k]));
             }
         }
         for k in 1..n {
