@@ -8,6 +8,10 @@ ff_controller reads raceline/raceline.csv; the A* planner and racestack's nodes 
 up to 0.89 m/s). Now every iqp waypoint (x, y, s, psi, kappa, vx, ax, d_left, d_right) and est_lap_time come
 from the csv; the centerline and shortest-path entries are kept. speed_profile.py and to_racestack_map.py call
 sync(), so the json is never edited by hand. Only standard Python (runs in the car image).
+
+The json is also brought to racestack's schema (unicorn-globalplan GlobalWaypointsFile, no optional fields): every
+WpntArray header gets a stamp and the marker arrays exist. make_raceline.py's json had neither, so the track module
+could not load it ("missing field `stamp`"); map_1127_1959 had been fixed by hand on the car.
 """
 import csv
 import json
@@ -31,6 +35,21 @@ def lap_time(rows):
     return t
 
 
+MARKERS = ('centerline_markers', 'global_traj_markers_iqp', 'global_traj_markers_sp', 'trackbounds_markers')
+ARRAYS = ('centerline_waypoints', 'global_traj_wpnts_iqp', 'global_traj_wpnts_sp')
+
+
+def racestack_schema(J):
+    for k in ARRAYS:
+        h = J.setdefault(k, {'wpnts': []}).setdefault('header', {})
+        h.setdefault('frame_id', 'map')
+        h.setdefault('stamp', {'sec': 0, 'nanosec': 0})
+    for k in MARKERS:
+        J.setdefault(k, {'markers': []})
+    J.setdefault('map_info_str', {'data': ''})
+    return J
+
+
 def sync(raceline_dir, gw_path=None, quiet=False):
     """global_waypoints.json (default: next to raceline.csv) <- raceline.csv. Returns the number of points."""
     rows = read_csv(os.path.join(raceline_dir, 'raceline.csv'))
@@ -39,6 +58,7 @@ def sync(raceline_dir, gw_path=None, quiet=False):
     old = J['global_traj_wpnts_iqp']['wpnts']
     J['global_traj_wpnts_iqp']['wpnts'] = [dict(id=i, d_m=0.0, **r) for i, r in enumerate(rows)]
     J['est_lap_time'] = {'data': round(lap_time(rows), 3)}
+    racestack_schema(J)
     with open(gw_path, 'w') as f:
         json.dump(J, f, indent=1)
     if not quiet:

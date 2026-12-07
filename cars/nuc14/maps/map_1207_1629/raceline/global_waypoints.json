@@ -7,7 +7,11 @@
  },
  "centerline_waypoints": {
   "header": {
-   "frame_id": "map"
+   "frame_id": "map",
+   "stamp": {
+    "sec": 0,
+    "nanosec": 0
+   }
   },
   "wpnts": [
    {
@@ -5448,7 +5452,11 @@
  },
  "global_traj_wpnts_iqp": {
   "header": {
-   "frame_id": "map"
+   "frame_id": "map",
+   "stamp": {
+    "sec": 0,
+    "nanosec": 0
+   }
   },
   "wpnts": [
    {
@@ -10239,7 +10247,11 @@
  },
  "global_traj_wpnts_sp": {
   "header": {
-   "frame_id": "map"
+   "frame_id": "map",
+   "stamp": {
+    "sec": 0,
+    "nanosec": 0
+   }
   },
   "wpnts": [
    {
@@ -14993,5 +15005,17 @@
   0.047739,
   -0.000677,
   -0.05233037337728777
- ]
+ ],
+ "centerline_markers": {
+  "markers": []
+ },
+ "global_traj_markers_iqp": {
+  "markers": []
+ },
+ "global_traj_markers_sp": {
+  "markers": []
+ },
+ "trackbounds_markers": {
+  "markers": []
+ }
 }
