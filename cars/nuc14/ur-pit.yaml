@@ -9,7 +9,7 @@ board: nuc14 · real car · ur-pit v2
 # map: a folder in maps_dir (SLAM map + raceline + sectors, docs/MAPS.md); slam_mode: mapping | localization (on ${map}).
 # Choices made on the board are kept in state_file across restarts and reboots.
 # max_auto_speed, joy_max_speed: hard caps in the drive gate (m/s); low for first drives (FIRST_DRIVE.md), raise per session.
-vars: {slam_mode: localization, map: map_1127_1959, submap: "5.0", ff_speed_scale: "1.0", ot_planner: lane_change, max_auto_speed: "1.0", joy_max_speed: "1.5"}
+vars: {slam_mode: localization, map: map_1127_1959, submap: "5.0", ff_speed_scale: "1.0", ot_planner: lane_change, max_auto_speed: "1.0", joy_max_speed: "1.5", mppi_speed_scale: "0.3"}
 state_file: /work/unicorn-rs/cars/nuc14/state/choices.json
 events_topic: /ur_pit/events
 recordings_dir: /work/unicorn-rs/cars/nuc14/runs
@@ -110,6 +110,16 @@ slots:
         requires: [/car_state/odom, /imu/data]
         provides:
           - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
+      - id: mppi
+        name: MPPI (UNICORN)
+        description: "unicorn-racing-2027 mppi-stack: sampling MPC on maps/${map}/raceline/raceline.csv with its own state estimator (sensor mounts from /tf_static); speed ${mppi_speed_scale} x raceline, capped at ${max_auto_speed} m/s. Avoids what the Obstacle map module sees. Keep the car still ~2 s after Start."
+        nodes: [mppi, state_estimator, obstacle_adapter]
+        launch: [ros2, launch, unicorn_mppi, racestack.launch.py, "map:=${map}", "maps_root:=/work/unicorn-rs/cars/nuc14/maps", "speed_scale:=${mppi_speed_scale}", "speed_max:=${max_auto_speed}"]
+        grace_s: 15
+        requires: [/car_state/odom, /imu/data, /vesc/odom]
+        provides:
+          - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
+          - {topic: /state_estimator/odom, type: nav_msgs/msg/Odometry, hz: 100}
   # Planning (2026-12-04): either block publishes /behavior_strategy (local_wpnts = the path to follow).
   - id: planning
     name: Planning

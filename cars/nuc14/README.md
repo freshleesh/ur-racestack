@@ -21,11 +21,16 @@ care which one runs.
 | Slot | Stock (racestack) | Ours (unicorn-racing-2027) | Output |
 |---|---|---|---|
 | Localization | 2D SLAM (`slam_node`) | locest (curve map + lidar-odometry submap) | `/car_state/odom`, TF `map -> base_link`, `/map` |
-| Controller | L1 (`controller_manager`, follows `/behavior_strategy`) | ff_controller (follows `/behavior_strategy` when a planner runs, else the raceline) | `/vesc/high_level/ackermann_cmd` |
+| Controller | L1 (`controller_manager`, follows `/behavior_strategy`) | ff_controller (follows `/behavior_strategy` when a planner runs, else the raceline); MPPI (raceline + obstacle map, ignores `/behavior_strategy`) | `/vesc/high_level/ackermann_cmd` |
 | Planning | state machine + spliners | A* local planner ([team/README.md](../../team/README.md)) | `/behavior_strategy` |
 
 Our blocks are `team/ros/` of this repository ([team/README.md](../../team/README.md)); `cars/nuc14/build_ours.sh`
 builds them (and `overlay/`) once after a pull, and `ur_pit.sh` sources the result.
+
+The MPPI block is not in this repository: it is `src/unicorn-mppi` of unicorn-racing-2027, branch `mppi-stack`, read from
+the car's checkout `~/unicorn_2027` (`UNICORN_2027` overrides), mounted read-only at `/unicorn_2027`. `build_ours.sh`
+builds it and `ur_pit.sh` mounts it, so after a pull of either repository: `build_ours.sh`, then `ur_pit.sh up`.
+Its test procedure is in that repository's `src/unicorn-mppi/README.md`.
 
 ## Drive gate and the ELRS arbiter
 
@@ -54,7 +59,7 @@ ours (`locest/curves.npz`, `raceline/raceline.csv`, `grid/`). Made from a `team/
 | File | |
 |---|---|
 | `ur_pit.sh`, `ur-pit.yaml` | board and module manifest |
-| `build_ours.sh`, `overlay/` | our packages in the car image |
+| `build_ours.sh`, `overlay/` | our packages in the car image (and the MPPI block from `~/unicorn_2027`) |
 | `sensors/` | GL-5, IMU, VESC (this car's gains on top of `stack_master/config/CAR`), static TFs |
 | `slam.launch.xml` | racestack SLAM (as unicorn3, `odom_speed_scale` 1.0) |
 | `cyclonedds-local.xml` | DDS on loopback only |

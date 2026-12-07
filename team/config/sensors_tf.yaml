@@ -49,7 +49,8 @@ transforms:
 #   rec_1127_2115/2124 showed course-heading = -0.32*kappa, i.e. locest base_link ~0.27-0.32 m behind the rear axle.)
 # 2026-11-27 21:45 GL-5 yaw -0.0164 -> +0.0150 (+1.8 deg): rec_1127_2130 course - locest heading = -1.80 deg constant (fit with kappa, a_y)
 # 2026-12-04 GL-5 at x 0.270 from base_link (user; was 0.130). Yaw kept.
-  gl5_laser:   {x: 0.270, y: 0.000,  z: 0.140, roll: 0.0,    pitch: 0.0,     yaw: 0.0150}
+# 2026-12-07 GL-5 remounted (user): lower, yaw 0.
+  gl5_laser:   {x: 0.270, y: 0.000,  z: 0.087, roll: 0.0,    pitch: 0.0,     yaw: 0.0}
   livox_frame: {x: 0.189, y: 0.005,  z: 0.173, roll: 0.0077, pitch: 0.0040,  yaw: -0.0150}
 # IMU remount 2026-11-27 (MicroStrain turned 90 deg in pitch): from bag rec_1127_1959 (still 1 s + 65 s drive)
 #   imu +y = up (gravity 9.80 on y; gyro_y = VESC gyro z, corr 0.999, gain 1.00), imu -x = forward (corr with
@@ -62,5 +63,6 @@ transforms:
 #   24-28 s, driving 2-24 s up to 2 m/s). Gravity -> roll/pitch; horizontal acceleration vs wheel dv/dt (corr 0.76) and
 #   v*yaw rate (corr 0.88) -> yaw. Yaw axis checked against scan-to-scan rotation (same sign on every turn, |gyro| 0.95-1.14x).
 #   base x = imu -x, base y = imu +z, base z = imu +y (about 3 deg tilt). Was roll -1.5688, pitch -0.0051, yaw 3.1416 at x 0.270 z 0.180.
-  imu_link:    {x: 0.270, y: 0.000,  z: 0.140, roll: 1.5157, pitch: -0.0610, yaw: 3.1081}
+# 2026-12-07 MicroStrain remounted flat (user): IMU z = up, car forward = IMU -x. Not calibrated from a bag.
+  imu_link:    {x: 0.270, y: 0.000,  z: 0.050, roll: 0.0,    pitch: 0.0,     yaw: 3.14159265}
   vesc_imu:    {x: 0.0,   y: 0.0,    z: 0.0,   roll: 0.0166, pitch: -0.0143, yaw: 1.5748}
