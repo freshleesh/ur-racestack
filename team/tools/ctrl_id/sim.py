@@ -15,14 +15,18 @@ import numpy as np
 import yaml
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-sys.path.insert(0, os.path.join(REPO, 'src', 'unicorn_control'))
+sys.path.insert(0, os.path.join(REPO, 'ros', 'unicorn_control'))     # was src/unicorn_control (unicorn_ws layout)
 from unicorn_control.ff_core import FFController, GainLearner, Raceline  # noqa: E402
 
 RACELINE = os.path.join(REPO, 'maps', 'map_1127_1959', 'raceline', 'raceline.csv')
-CFG_YAML = os.path.join(REPO, 'src', 'unicorn_control', 'config', 'ff_controller.yaml')
-SERVO_OFF, SERVO_GAIN, SERVO_MIN, SERVO_MAX = 0.285, -1.0, 0.01, 0.70
+CFG_YAML = os.path.join(REPO, 'ros', 'unicorn_control', 'config', 'ff_controller.yaml')
+# servo since the 2026-11-30 re-centring (cars/nuc14/sensors/vesc.yaml offset 0.463, gain -1; ends 0.06 / 0.89):
+# travel 0.403 left / 0.427 right. Before: 0.285, 0.01 .. 0.70 (SERVO_OLD, with c_right 0.778 for the validation below).
+SERVO_OFF, SERVO_GAIN, SERVO_MIN, SERVO_MAX = 0.463, -1.0, 0.06, 0.89
+SERVO_OLD = (0.285, -1.0, 0.01, 0.70)
 
-CAR = dict(L=0.33, T_steer=0.03, tau_steer=0.02, c_right=0.778, D=0.0065, a_max=6.2, D_r=0.026,
+# c_right 0.778 before the 11-30 servo re-centring (g_right 1.0 now)
+CAR = dict(L=0.33, T_steer=0.03, tau_steer=0.02, c_right=1.0, D=0.0065, a_max=6.2, D_r=0.026,
            T_v=0.06, tau_v=0.20, a_acc_max=6.0, a_dec_max=4.0,
            wheel_spin=0.021, wheel_lock=0.005, pose_sd=0.01, yaw_sd=math.radians(0.2), gyro_sd=0.02)
 
@@ -65,8 +69,10 @@ class Car:
         self.yaw += r * dt
 
 
-def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None):
+def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None, servo=None):
     cfg = cfg or ctrl_cfg(); car_p = dict(CAR, **(car or {}))
+    SERVO_OFF, SERVO_GAIN, SERVO_MIN, SERVO_MAX = servo or (globals()['SERVO_OFF'], globals()['SERVO_GAIN'],
+                                                            globals()['SERVO_MIN'], globals()['SERVO_MAX'])
     rng = np.random.default_rng(seed)
     line = Raceline(raceline or RACELINE)
     C = FFController(line, L=cfg['wheelbase'], tau=cfg['tau'], zeta=cfg['zeta'], l_min=cfg['l_min'], g=cfg['g0'],
@@ -103,7 +109,8 @@ def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None):
             hist.append((t, d_cmd, v_cmd))
             # true lateral error to the raceline (not the noisy one)
             _, _, s_true, e_true, _ = line.project(car_.x, car_.y, out['i'])
-            log.append((t, s_true, e_true, car_.v, out['delta'], float(servo <= SERVO_MIN + 1e-4), v_cmd, car_.r, C.g))
+            log.append((t, s_true, e_true, car_.v, out['delta'], float(servo <= SERVO_MIN + 1e-4), v_cmd, car_.r, C.g,
+                        car_.x, car_.y, car_.yaw, float(servo >= SERVO_MAX - 1e-4)))
         # delayed actuator inputs
         def delayed(T_, col):
             tt = t - T_
@@ -115,17 +122,17 @@ def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None):
         t += dt
     A = np.array(log)
     return dict(t=A[:, 0], s=A[:, 1], e=A[:, 2], v=A[:, 3], delta=A[:, 4], sat_left=A[:, 5], v_cmd=A[:, 6],
-                r=A[:, 7], g=A[:, 8])
+                r=A[:, 7], g=A[:, 8], x=A[:, 9], y=A[:, 10], yaw=A[:, 11], sat_right=A[:, 12])
 
 
-def summary(t, s, e, sat=None, skip_laps=1):
+def summary(t, s, e, sat=None, skip_laps=1, length=25.6):
     w = np.nonzero(np.diff(s) < -5)[0] + 1
     if len(w) < skip_laps + 2:
         return None
     a, b = w[skip_laps], w[-1]
     laps = np.diff(t[w[skip_laps:]])
     ae = np.abs(e[a:b]) * 100
-    grid = np.arange(0.25, 25.6, 0.5); E = []
+    grid = np.arange(0.25, length, 0.5); E = []
     for i0, i1 in zip(w[skip_laps:-1], w[skip_laps + 1:]):
         ss = s[i0:i1]; o = np.argsort(ss); E.append(np.interp(grid, ss[o], e[i0:i1][o]))
     return dict(laps=laps, lap=laps.mean(), e_mean=ae.mean(), e_p95=np.percentile(ae, 95), e_max=ae.max(),
@@ -137,8 +144,8 @@ if __name__ == '__main__':
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'loc_data', 'curvemap'))
     from ffstats import read
     from plantdata import load
-    old = ctrl_cfg(ff_preview=0.15, learn_delay=0.14)             # the config of the 11-27/28 runs
-    S = run(old, T=80)
+    old = ctrl_cfg(ff_preview=0.15, learn_delay=0.14, g_right=0.82)   # the config of the 11-27/28 runs
+    S = run(old, T=80, car=dict(c_right=0.778), servo=SERVO_OLD)
     sim = summary(S['t'], S['s'], S['e'], S['sat_left'])
     print(f'SIM  (old cfg): lap {sim["lap"]:.2f} s, |e| mean {sim["e_mean"]:.1f} p95 {sim["e_p95"]:.1f} max {sim["e_max"]:.1f} cm, '
           f'bias {sim["bias"]:+.1f}, left steering at limit {sim["sat"]:.1f} %, v max {S["v"].max():.2f}')
