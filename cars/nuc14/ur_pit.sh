@@ -63,9 +63,13 @@ other=$(docker ps --format '{{.Names}}' | grep -v "^$C\$" | while read -r n; do
   docker inspect -f '{{.Config.Cmd}}' "$n" | grep -q "0.0.0.0:$PORT\b" && echo "$n"; done || true)
 [ -z "$other" ] || { echo "port $PORT is used by container '$other' (old board?): stop it first (docker rm -f $other)"; exit 1; }
 CFG=/work/unicorn-rs/cars/nuc14/ur-pit.yaml
+# our MPPI block reads its vehicle files from the unicorn-racing-2027 checkout (see build_ours.sh)
+U=${UNICORN_2027:-$HOME/unicorn_2027}
+OURS=()
+[ -d "$U/src/unicorn-mppi" ] && OURS=(-v "$U:/unicorn_2027:ro" -e UNICORN_WS=/unicorn_2027)
 docker rm -f "$C" >/dev/null 2>&1 || true
 docker run -d --name "$C" "${RESTART[@]}" --init --network host --ipc host --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -v /dev:/dev --device-cgroup-rule='c 166:* rmw' --device-cgroup-rule='c 13:* rmw' -v /run/udev:/run/udev:ro "${GROUPS_ADD[@]}" \
+  -v /dev:/dev --device-cgroup-rule='c 166:* rmw' --device-cgroup-rule='c 13:* rmw' -v /run/udev:/run/udev:ro "${GROUPS_ADD[@]}" "${OURS[@]}" \
   -e ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-1}" -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -e CYCLONEDDS_URI=file:///work/unicorn-rs/cars/nuc14/cyclonedds-local.xml -e ROS_LOG_DIR=/tmp/roslog \
   -e UR_PIT_WEB_DIR=/urpit-web -v "$STACK:/work" -v "$BIN:/urpit-bin:ro" -v "$WEB:/urpit-web:ro" -v "$CADDY_DIR:/urpit-caddy" \
