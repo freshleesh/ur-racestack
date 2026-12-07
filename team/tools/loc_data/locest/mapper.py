@@ -248,7 +248,10 @@ def build(bag, p, t_range=None, anchor=None, log=print):
                 runs = np.split(np.array(cand), np.where(np.diff(cand) > 3)[0] + 1)   # one candidate per earlier visit
                 for run in runs:
                     j = int(run[np.argmin([math.hypot(*(nodes[q][:2] - Xk[:2])) for q in run])])
-                    Fj = submap(nodes, kpts, range(max(0, j - p.loop_n), min(kk - 1, j + p.loop_n + 1)), p.res)
+                    ids = range(max(0, j - p.loop_n), min(kk - 1, j + p.loop_n + 1))
+                    if len(ids) == 0:      # kk = 1 after a long still start (> loop_dt): j = 0 is not another visit
+                        continue
+                    Fj = submap(nodes, kpts, ids, p.res)
                     best = None
                     for off in (-0.4, -0.2, 0.0, 0.2, 0.4):                      # along-heading starts
                         Xs = oplus(Xk, np.array([off, 0.0, 0.0]))

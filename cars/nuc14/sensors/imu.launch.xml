@@ -1,8 +1,7 @@
 <?xml version="1.0"?>
 <!-- nuc14: MicroStrain (Lord) IMU by /dev/serial/by-id -> /imu/data (+ /imu/data_raw).
-     OPEN: the IMU is mounted upside down and backwards (base_link -> imu_link roll -90 deg, yaw 180 deg, unicorn-racing-2027
-     sensors_tf.yaml, 2026-11-21). slam_node reads angular_velocity.z as the yaw rate WITHOUT the TF, so on this car it is
-     not the car's yaw rate. Fix before SLAM: rotate the output to the vehicle frame in the driver, or relay it rotated. -->
+     Mount: since 2026-12-07 flat (z up) and backwards, see tf.launch.xml. angular_velocity.z is the car's yaw rate again
+     (slam_node reads it without the TF); x/y and the accelerations are reversed (yaw 180 deg). -->
 <launch>
   <include file="$(find-pkg-share microstrain_inertial_driver)/launch/microstrain_launch.py">
     <arg name="params_file" value="/work/unicorn-rs/cars/nuc14/sensors/imu.yaml"/>

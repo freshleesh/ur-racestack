@@ -32,7 +32,8 @@ def _read(bag):
     r.open(rosbag2_py.StorageOptions(uri=os.path.join(BAGS, bag), storage_id='mcap'), rosbag2_py.ConverterOptions('cdr', 'cdr'))
     meta = r.get_metadata()
     # nuc2 (base car): no MicroStrain / Livox, the VESC IMU (/vesc/sensors/imu/raw, frame vesc_imu) is the yaw-rate source
-    want = ['/scan', '/microstrain/imu/data_raw', '/vesc/odom', '/tf_static', '/livox/imu', '/vesc/sensors/imu/raw']
+    # nuc14 since 2026-12: the MicroStrain driver publishes /imu/data_raw (was /microstrain/imu/data_raw)
+    want = ['/scan', '/microstrain/imu/data_raw', '/imu/data_raw', '/vesc/odom', '/tf_static', '/livox/imu', '/vesc/sensors/imu/raw']
     T = {t.name: get_message(t.type) for t in r.get_all_topics_and_types() if t.name in want}
     r.set_filter(rosbag2_py.StorageFilter(topics=list(T)))
     imu_raw, odom, scans, tfs, liv, vimu = [], [], [], [], [], []
@@ -41,7 +42,7 @@ def _read(bag):
         tp, d, _ = r.read_next()
         m = deserialize_message(d, T[tp])
         st = m.header.stamp.sec + m.header.stamp.nanosec * 1e-9 if hasattr(m, 'header') else 0.0
-        if tp == '/microstrain/imu/data_raw':
+        if tp in ('/microstrain/imu/data_raw', '/imu/data_raw'):
             imu_raw.append((st, m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z))
         elif tp == '/vesc/sensors/imu/raw':
             vimu.append((st, m.angular_velocity.x, m.angular_velocity.y, m.angular_velocity.z))
@@ -74,7 +75,7 @@ def _read(bag):
         R = Rotation.from_euler('xyz', [float(v) for v in rpy.split(',')]).as_matrix()
     imu_raw = np.array(imu_raw)
     imu = np.c_[imu_raw[:, 0], imu_raw[:, 1:4] @ R[2]]
-    las = st['base_link->gl5_laser']
+    las = st.get('base_link->gl5_laser') or st['base_link->laser']    # nuc14 since 2026-12: frame 'laser'
     q = las.rotation
     laser = (las.translation.x, las.translation.y, math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z)))
     out = {'imu': imu, 'odom': np.array(odom), 'scans': scans, 'laser': laser, 'start': meta.starting_time.nanoseconds * 1e-9}

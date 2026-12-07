@@ -2,7 +2,7 @@
 <!-- nuc14 static TFs, from unicorn-racing-2027 src/unicorn_bringup/config/sensors_tf.yaml (calibration 2026-11-06,
      recalibrated 2026-11-21). base_link = floor below the rear axle centre. The GL-5 frame is `laser` here
      (racestack's name; gl5_laser in our stack). No Mid-360 on this car.
-     imu_link: mounted sideways and backwards (roll +87 deg, yaw 178 deg since 2026-12-04), same position as the GL-5.
+     imu_link: mounted flat and backwards (z up, x to the rear: yaw 180 deg) since 2026-12-07; position not re-measured.
      vesc_imu: rotation measured, position not. -->
 <launch>
   <!-- 2026-12-04: GL-5 at x 0.27 m from base_link (was 0.13). The MicroStrain was remounted: same position as the GL-5,
@@ -10,6 +10,11 @@
        horizontal acceleration vs wheel dv/dt and v*yaw_rate -> yaw, correlation 0.76 / 0.88; yaw axis checked against
        scan-to-scan rotation, same sign on every turn). Gravity reads along +y of the IMU now (was -y). -->
   <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_laser" args="--x 0.270 --y 0.0 --z 0.140 --yaw 0.0150 --frame-id base_link --child-frame-id laser"/>
-  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_imu" args="--x 0.270 --y 0.0 --z 0.140 --roll 1.5157 --pitch -0.0610 --yaw 3.1081 --frame-id base_link --child-frame-id imu_link"/>
+  <!-- 2026-12-07: the MicroStrain was remounted again, flat. From the bag mapping_control_test_1207_1629: gravity at rest
+       (0.19, -0.04, 9.79) in the IMU -> roll -0.0041, pitch -0.0199; horizontal acceleration vs wheel dv/dt and v*yaw_rate
+       -> yaw -179.2 deg (weak at 0.7 m/s, so 180 deg). The offline mapper on the same bag with this rotation: 486 loop
+       closures, laps agree within one 2.5 cm cell. Position kept from 12-04 (not measured; matters only for acceleration).
+       Was (12-04, sideways): roll 1.5157 pitch -0.0610 yaw 3.1081. -->
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_imu" args="--x 0.270 --y 0.0 --z 0.140 --roll -0.0041 --pitch -0.0199 --yaw 3.1416 --frame-id base_link --child-frame-id imu_link"/>
   <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_vesc_imu" args="--roll 0.0166 --pitch -0.0143 --yaw 1.5748 --frame-id base_link --child-frame-id vesc_imu"/>
 </launch>
