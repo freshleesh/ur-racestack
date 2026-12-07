@@ -1,0 +1,6 @@
+image: map_1207_1629.pgm
+resolution: 0.05
+origin: [-7.5500, -10.3500, 0.0]
+negate: 0
+occupied_thresh: 0.65
+free_thresh: 0.196
