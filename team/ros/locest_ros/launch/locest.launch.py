@@ -27,7 +27,10 @@ def _nodes(context):
     root = os.path.expanduser(LaunchConfiguration('maps_root').perform(context))
     est = LaunchConfiguration('estimator').perform(context)
     mode = {'two': {'est.two': True, 'est.fg': False},
-            'simple': {'est.two': False, 'est.fg': False, 'est.wheel_cur': False},
+            # simple (each scan on the curve map; map_1207_1629 since 2026-12-07): the wheel speed is trusted less
+            # (sig_vk 0.02 -> 0.1) and corrected for spin / lock by the motor current. Replay of 3 bags on that track:
+            # longitudinal error on the straights p90 5.9-7.8 -> 3.7-4.9 cm, max 30-57 -> 7-37 cm, lateral unchanged.
+            'simple': {'est.two': False, 'est.fg': False, 'est.wheel_cur': True, 'est.sig_vk': 0.1},
             'fg': {'est.two': False, 'est.fg': True}}
     if est not in mode:
         raise RuntimeError(f"estimator:={est} (two | simple | fg)")
