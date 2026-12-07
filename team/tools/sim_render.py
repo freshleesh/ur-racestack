@@ -10,11 +10,15 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 src, prefix, out = sys.argv[1], sys.argv[2], sys.argv[3]
 step = int(sys.argv[4]) if len(sys.argv) > 4 else 2
 t0, t1 = (float(sys.argv[5]), float(sys.argv[6])) if len(sys.argv) > 6 else (-1, 1e9)
-W = json.load(open(sys.argv[7] if len(sys.argv) > 7 else 'cars/nuc14/maps/map_1127_1959/global_waypoints.json'))['global_traj_wpnts_iqp']['wpnts']
+GW = sys.argv[7] if len(sys.argv) > 7 else 'cars/nuc14/maps/map_1127_1959/global_waypoints.json'
+W = json.load(open(GW))['global_traj_wpnts_iqp']['wpnts']
 X = np.array([w['x_m'] for w in W]); Y = np.array([w['y_m'] for w in W])
 F = [r for r in map(json.loads, open(src)) if r['sc'].startswith(prefix) and t0 <= r['t'] <= t1][::step]
-M = 'cars/nuc14/maps/map_1127_1959/'
-b = open(M + 'map_1127_1959.pgm', 'rb').read(); parts = []; i = 2
+# the map next to the waypoints file: <dir>/<dir name>.pgm / .yaml
+import os
+M = os.path.dirname(os.path.abspath(GW)); NAME = os.path.basename(M)
+Y_ = {l.split(':', 1)[0].strip(): l.split(':', 1)[1].strip() for l in open(os.path.join(M, NAME + '.yaml')) if ':' in l}
+b = open(os.path.join(M, NAME + '.pgm'), 'rb').read(); parts = []; i = 2
 while len(parts) < 3:
     while chr(b[i]).isspace(): i += 1
     if b[i] == ord('#'):
@@ -25,7 +29,7 @@ while len(parts) < 3:
     parts.append(int(b[st:i]))
 w, h = parts[0], parts[1]
 img = np.frombuffer(b[i + 1:i + 1 + w * h], dtype=np.uint8).reshape(h, w)
-ox, oy, res = -7.7, -2.95, 0.05
+ox, oy = (float(v) for v in Y_['origin'].strip('[]').split(',')[:2]); res = float(Y_['resolution'])
 
 
 def body(c):
