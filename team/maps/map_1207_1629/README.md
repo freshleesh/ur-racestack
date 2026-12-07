@@ -18,7 +18,11 @@ old sideways mount, so the mapper ran with LOCEST_IMU_RPY=0,0,0.
 - raceline/       make_raceline.py defaults (mask = flood fill, walls dilated 0.10 m; gb_optimizer safety width 0.30,
                   curvlim 1.1; run on nuc14's ~/unicorn_ws env, the laptop has no skimage / tph): 36.6 m, max |kappa| 0.81
                   (car reaches ~0.85), centre >= 0.28 m from the locest curves (p5 0.36).
-                  Speed (first drive, conservative): speed_profile.py --a-y 3.5 --a-acc 3.0 --a-dec 3.0 --v-max 5.5
-                  --steer-left 0.38 --steer-right 0.38 --c-right 1.0 --steer-margin 0.94 -> v 2.08..5.50, est lap 11.1 s.
+                  Speed: speed_profile.py --a-y 4.0 --a-acc 4.5 --a-dec 4.5 --v-max 6.5 --steer-left 0.38 --steer-right 0.38
+                  --c-right 1.0 --steer-margin 0.94 -> v 2.22..6.50, est lap 10.2 s (= map_1127_1959 speed stage 3, driven
+                  on 11-27). Only ~8 m of the top straight is straight: the limit is a_acc / a_dec, not v_max (v_max 8 ->
+                  7.66 m/s and only 0.06 s). First version 3.5 / 3.0 / 5.5 (11.1 s) was replaced the same day.
                   Narrowest: between the bottom wall bump and the centre island, (4.1, -0.2), ~8 cm each side of the car,
                   capped at v_narrow 2.5 m/s (s 28.7-31.6).
+                  The same vx / ax are written into raceline/global_waypoints.json (iqp): the A* planner takes its speed
+                  from /global_waypoints, ff from raceline.csv; gb_optimizer's own profile stays in raceline_gb.csv.
