@@ -8,7 +8,7 @@ panels) and other branches; new work on these folders happens here.
 |---|---|---|
 | `ros/locest_ros` | locest: 2D localization on the curve map + lidar-odometry submap; obstacle_node | `src/slam/locest_ros` |
 | `ros/unicorn_control` | ff_controller: path tracker on the map's raceline | `src/unicorn_control` |
-| `tools/raceline` | raceline and speed profile from a map; `to_racestack_map.py` (one map folder for both stacks) | `tools/raceline` |
+| `tools/raceline` | raceline and speed profile from a map; `raceline.csv` is the raceline, `global_waypoints.json` (iqp) follows it (`wpnts_from_csv.py`); `to_racestack_map.py` (one map folder for both stacks) | `tools/raceline` |
 | `tools/calib` | sensor mount calibration | `tools/calib` |
 | `tools/control` | ff bag analysis, steering system identification | `tools/control` |
 | `tools/ctrl_id` | tyre / steering models, the ff simulator | `laptop/ctrl_id` |

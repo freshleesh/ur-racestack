@@ -5,7 +5,8 @@
 
 One folder then serves both stacks (ur-racestack docs/MAPS.md layout + ours):
   <map>.yaml, <map>.pgm          our grid/<map>.* (racestack: track, perception, planning, control read <map>.yaml)
-  global_waypoints.json          our raceline/global_waypoints.json (same keys and Wpnt fields as racestack's)
+  global_waypoints.json          our raceline/global_waypoints.json (same keys and Wpnt fields as racestack's); its iqp
+                                 waypoints are rewritten from raceline/raceline.csv first (wpnts_from_csv.py)
   speed_scaling.yaml, ot_sectors.yaml   two default sectors over the raceline points (as unicorn-maketrack writes them),
                                  only written when missing so tuned sectors are kept
   grid/, locest/, raceline/      copied as they are: locest (maps_root = the output folder) and ff_controller read these
@@ -16,12 +17,16 @@ import os
 import shutil
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from wpnts_from_csv import sync  # noqa: E402
+
 
 def main(src, out_root):
     src = os.path.abspath(src.rstrip('/'))
     name = os.path.basename(src)
     dst = os.path.join(out_root, name)
     os.makedirs(dst, exist_ok=True)
+    sync(os.path.join(src, 'raceline'))      # raceline.csv is the raceline: global_waypoints.json follows it
     for sub in ('grid', 'locest', 'raceline'):
         if os.path.isdir(os.path.join(src, sub)):
             shutil.copytree(os.path.join(src, sub), os.path.join(dst, sub), dirs_exist_ok=True)

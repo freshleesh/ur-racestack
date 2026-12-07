@@ -44,6 +44,8 @@ ESTOP the VESC ignores the computer anyway. `max_auto_speed` starts at 1.0 m/s.
 
 ## Maps
 
+`maps/<map>/raceline/raceline.csv` is THE raceline (2026-12-07): `global_waypoints.json` (iqp) is rewritten from it by
+`team/tools/raceline/wpnts_from_csv.py`, which `speed_profile.py` and `to_racestack_map.py` call; do not edit the json by hand.
 `maps/<map>/` serves both stacks: racestack's files (`<map>.yaml/.pgm`, `global_waypoints.json`, sector files) and
 ours (`locest/curves.npz`, `raceline/raceline.csv`, `grid/`). Made from a `team/maps/` folder with `team/tools/raceline/to_racestack_map.py`.
 

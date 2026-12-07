@@ -24,5 +24,6 @@ old sideways mount, so the mapper ran with LOCEST_IMU_RPY=0,0,0.
                   7.66 m/s and only 0.06 s). First version 3.5 / 3.0 / 5.5 (11.1 s) was replaced the same day.
                   Narrowest: between the bottom wall bump and the centre island, (4.1, -0.2), ~8 cm each side of the car,
                   capped at v_narrow 2.5 m/s (s 28.7-31.6).
-                  The same vx / ax are written into raceline/global_waypoints.json (iqp): the A* planner takes its speed
-                  from /global_waypoints, ff from raceline.csv; gb_optimizer's own profile stays in raceline_gb.csv.
+                  raceline/global_waypoints.json (iqp) is written from raceline.csv (tools/raceline/wpnts_from_csv.py,
+                  called by speed_profile.py and to_racestack_map.py): ff reads the csv, the A* planner the json, same
+                  line and speed. gb_optimizer's own profile stays in raceline_gb.csv.

@@ -188,6 +188,16 @@ def main():
     with open(os.path.join(d, 'speed_profile.yaml'), 'w') as fh:
         fh.write('# settings used by tools/raceline/speed_profile.py for raceline.csv vx/ax\n')
         yaml.safe_dump(settings, fh)
+    # global_waypoints.json follows raceline.csv (the one raceline; the A* planner reads the json, 2026-12-07)
+    src_gw = os.path.join(WS, 'maps', a.map, 'raceline', 'global_waypoints.json')
+    if os.path.exists(src_gw):
+        import shutil
+        from wpnts_from_csv import sync
+        if a.out:
+            shutil.copy(src_gw, os.path.join(d, 'global_waypoints.json')); gw = os.path.join(d, 'global_waypoints.json')
+        else:
+            gw = src_gw
+        sync(d, gw)
     v_gb = A_gb = np.array([float(r['vx_mps']) for r in rows])
     print(f'{f}: v {v.min():.2f}..{v.max():.2f} m/s, est lap {t_lap:.2f} s '
           f'(gb_optimizer profile: {v_gb.min():.2f}..{v_gb.max():.2f})')
