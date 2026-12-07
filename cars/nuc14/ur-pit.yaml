@@ -279,7 +279,7 @@ actions:
       stop_times: 10
 bridge:
   ws_port: 7401
-  max_viewers: 2
+  max_viewers: 4
   viewer_token_required: true
   initial_pose_max_speed: 0.3
   topics:
