@@ -146,7 +146,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         let ev = events.clone();
         on_msg::<LapData, _>(&mut node, &sp, "/lap_data", QosProfile::default().keep_last(10), move |m| {
-            let j = serde_json::json!({"kind": "lap", "text": format!("lap {}", m.lap_count), "value": m.lap_time});
+            // lap error to the raceline (lap_analyser: mean and max |d| on /car_state/odom_frenet, metres) in the text:
+            // the board's lap table reads it from there ("e avg <cm> cm · max <cm> cm"), the event protocol has one value
+            let (avg, max) = (m.average_lateral_error_to_global_waypoints, m.max_lateral_error_to_global_waypoints);
+            let j = serde_json::json!({"kind": "lap",
+                "text": format!("lap {} · e avg {:.1} cm · max {:.1} cm", m.lap_count, avg * 100.0, max * 100.0),
+                "value": m.lap_time, "avg_err_m": avg, "max_err_m": max});
             let _ = ev.publish(&StringMsg { data: j.to_string() });
         })?;
     }
