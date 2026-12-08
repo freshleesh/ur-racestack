@@ -57,3 +57,9 @@ The car could not do 4.5: on bag_1796695975 / bag_1796699646 (true speed from th
 +2.7..2.9 m/s^2 with the wheels spinning 18-21 % (35 A), braking at -3.3..-3.9 with the wheels 13-16 % slow; the speed
 lagged the plan by 0.4 m/s both ways. speed_profile.py --a-y 4.0 --a-acc 3.0 --a-dec 3.5 --v-max 6.5 --steer-left 0.45
 --steer-right 0.55 --c-right 0.83 --wheelbase 0.325 --steer-margin 0.94 -> est lap 10.55 s (driven laps were 10.9 s).
+
+## 2026-12-08: narrow-section cap v_narrow 2.5 -> 3.5 m/s
+The 2.5 m/s cap (s 28.7-31.6 and 35.6-0.1, plus 0.5 m pads: ~27 % of the lap) held corners that allow 3.7-5.9 m/s and
+cost ~1.4 s a lap. At 2.5-2.9 m/s there the lateral error was <= 5-7 cm every lap on bag_1796699646 / bag_1796701107
+(23 cm once, the first lap after the start); centre to the 12-08 curves >= 0.30 m (body gap ~15 cm). Same settings as
+above plus --v-narrow 3.5 -> est lap 9.71 s. Next steps if clean: 4.0 (9.44 s), no cap (9.18 s).
