@@ -30,7 +30,12 @@ def _nodes(context):
             # simple (each scan on the curve map; map_1207_1629 since 2026-12-07): the wheel speed is trusted less
             # (sig_vk 0.02 -> 0.1) and corrected for spin / lock by the motor current. Replay of 3 bags on that track:
             # longitudinal error on the straights p90 5.9-7.8 -> 3.7-4.9 cm, max 30-57 -> 7-37 cm, lateral unchanged.
-            'simple': {'est.two': False, 'est.fg': False, 'est.wheel_cur': True, 'est.sig_vk': 0.1},
+            # 2026-12-08: points kept up to 0.3 m off the curves (gate 0.6 -> 0.3, was 0.3 -> 0.1). With 0.1 the pose drifted
+            # 45 cm sideways into a corner (bag_1796698616, both laps) and the scan could not pull it back (the far points
+            # were dropped) until it jumped. Replay, max scan residual: 23 -> 5.3 cm there; 19/10/13/5.9 -> 6.0/7.6/5.4/5.8 cm
+            # on bag_1796695975 / ff2 / ff_1 / bag_1796634346, median unchanged.
+            'simple': {'est.two': False, 'est.fg': False, 'est.wheel_cur': True, 'est.sig_vk': 0.1,
+                       'est.gate0': 0.6, 'est.gate_end': 0.3},
             'fg': {'est.two': False, 'est.fg': True}}
     if est not in mode:
         raise RuntimeError(f"estimator:={est} (two | simple | fg)")
