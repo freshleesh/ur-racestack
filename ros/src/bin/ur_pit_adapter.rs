@@ -9,6 +9,7 @@
 //! | `/planner/avoidance/otwpnts`, `.../static_otwpnts`, `/planner/recovery/wpnts`, `/pitwall/ego_pred` | `/ur_pit/avoid_path`, `/ur_pit/static_avoid_path`, `/ur_pit/recovery_path`, `/ur_pit/ego_pred` Path |
 //! | `/tracking/obstacles`, `/opponent_prediction/obstacles_pred` | `/ur_pit/obstacles` visualization_msgs/MarkerArray (ns `obstacles`, `prediction`) |
 //! | `/lap_data` (LapData), `/pitwall/events` (String) | `/ur_pit/events` String JSON `{"kind","text","value"}` |
+//! | `/car_state/odom_frenet` (Odometry, `position.y` = d) | integral of \|d\| dt per lap, in the lap event |
 //! | `/pitwall/metrics` (String JSON `[[name, value], ...]`) | `/ur_pit/metrics` String JSON `{"car":"ego","values":{...}}` |
 //!
 //! `/car_state/odom`, `/opp_racecar/odom`, `/scan`, `/map`, `/vesc/*ackermann_cmd` are already
@@ -16,7 +17,7 @@
 
 use futures::executor::LocalPool;
 use r2r::geometry_msgs::msg::PoseStamped;
-use r2r::nav_msgs::msg::Path;
+use r2r::nav_msgs::msg::{Odometry, Path};
 use r2r::std_msgs::msg::String as StringMsg;
 use r2r::ur_msgs::msg::{BehaviorStrategy, LapData, OTWpntArray, ObstacleArray, PredictionArray, Wpnt, WpntArray};
 use r2r::visualization_msgs::msg::{Marker, MarkerArray};
@@ -143,15 +144,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             pm();
         })?;
     }
+    // integral of |d| over time since the last lap event (2026-12-08): /car_state/odom_frenet, trapezoids between
+    // stamps; gaps > 0.5 s (no localization) add nothing. Read and reset at every /lap_data.
+    let iae = Rc::new(RefCell::new((0.0f64, None::<(f64, f64)>)));
+    {
+        let iae = iae.clone();
+        on_msg::<Odometry, _>(&mut node, &sp, "/car_state/odom_frenet", QosProfile::default().best_effort().keep_last(20), move |m| {
+            let t = f64::from(m.header.stamp.sec) + f64::from(m.header.stamp.nanosec) * 1e-9;
+            let d = m.pose.pose.position.y.abs();
+            let mut st = iae.borrow_mut();
+            if let Some((t0, d0)) = st.1 {
+                let dt = t - t0;
+                if dt > 0.0 && dt < 0.5 {
+                    st.0 += 0.5 * (d + d0) * dt;
+                }
+            }
+            st.1 = Some((t, d));
+        })?;
+    }
     {
         let ev = events.clone();
+        let iae = iae.clone();
         on_msg::<LapData, _>(&mut node, &sp, "/lap_data", QosProfile::default().keep_last(10), move |m| {
             // lap error to the raceline (lap_analyser: mean and max |d| on /car_state/odom_frenet, metres) in the text:
-            // the board's lap table reads it from there ("e avg <cm> cm · max <cm> cm"), the event protocol has one value
+            // the board's lap table reads it from there ("e avg <cm> cm · max <cm> cm · iae <cm s> cm·s"), the event
+            // protocol has one value
             let (avg, max) = (m.average_lateral_error_to_global_waypoints, m.max_lateral_error_to_global_waypoints);
+            let ie = std::mem::take(&mut iae.borrow_mut().0);
             let j = serde_json::json!({"kind": "lap",
-                "text": format!("lap {} · e avg {:.1} cm · max {:.1} cm", m.lap_count, avg * 100.0, max * 100.0),
-                "value": m.lap_time, "avg_err_m": avg, "max_err_m": max});
+                "text": format!("lap {} · e avg {:.1} cm · max {:.1} cm · iae {:.1} cm·s", m.lap_count, avg * 100.0, max * 100.0, ie * 100.0),
+                "value": m.lap_time, "avg_err_m": avg, "max_err_m": max, "iae_m_s": ie});
             let _ = ev.publish(&StringMsg { data: j.to_string() });
         })?;
     }
