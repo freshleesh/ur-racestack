@@ -4,7 +4,7 @@
     python3 team/tools/raceline/make_raceline.py <map> --prepare    # 1. mask to paint
     (paint maps/<map>/raceline/track_mask.png: white = drivable track, black = everything else)
     python3 team/tools/raceline/make_raceline.py <map>              # 2. raceline from the mask
-        [--safety-width 0.8] [--reverse] [--plot]
+        [--wall-gap 0.15] [--reverse] [--plot]
 
 Input : maps/<map>/grid/<map>.pgm/.yaml (2D grid in the map frame) and a driven trajectory
         maps/<map>/grid/trajectory.txt (rows: t x y ..., start pose + driving direction).
@@ -76,7 +76,9 @@ def _import_gb():
 
 # ---------------------------------------------------------------- track mask
 def track_mask(occ, seeds_rc, dilate_cells):
-    """Free = flood fill from the driven path, walls dilated to close small gaps."""
+    """Free = flood fill from the driven path, walls dilated to close small gaps; then the free region is grown back
+    by the same amount (never into a wall cell), so the mask edge is the wall itself and the only width margin is
+    --wall-gap (2026-12-08; before, the dilation stayed in the mask as an extra 0.10 m)."""
     wall = binary_dilation(occ, iterations=dilate_cells) if dilate_cells > 0 else occ.copy()
     H, W = wall.shape
     free = np.zeros_like(wall)
@@ -93,6 +95,8 @@ def track_mask(occ, seeds_rc, dilate_cells):
                 free[rr, cc] = True
                 q.append((rr, cc))
     leaked = free[0, :].any() or free[-1, :].any() or free[:, 0].any() or free[:, -1].any()
+    if dilate_cells > 0 and not leaked:
+        free = binary_dilation(free, iterations=dilate_cells) & ~occ
     return free, leaked
 
 
@@ -103,14 +107,15 @@ def wpnts_rows(arr):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('map')
-    # grid walls may already be thick (~0.1 m per side on the old GLIM grids), so this is on top
-    # of that margin. Old stack used 0.8; our duct lanes are only ~0.3-0.45 m wide in the grid.
-    ap.add_argument('--safety-width', type=float, default=0.30, help='[m] car width + margin (car 0.30)')
-    ap.add_argument('--safety-width-sp', type=float, default=0.30)
+    # ONE width margin (2026-12-08): the gap kept between the car body and the wall face of the grid. gb_optimizer gets
+    # safety_width = car width + 2 * wall_gap; the mask is the free space up to the walls (no dilation left in it).
+    # Before: the mask dilation (0.10) + safety width 0.30 + the wall thickness, ~0.21 m body gap on map_1207_1629.
+    ap.add_argument('--wall-gap', type=float, default=0.15, help='[m] car body to wall, the only width margin')
+    ap.add_argument('--car-width', type=float, default=0.286, help='[m] car body width (nuc14 measured 12-08)')
     ap.add_argument('--opening', type=int, default=0,
                     help='gb_optimizer morphological opening kernel [cells] (its default 9 = 0.45 m deletes '
                          'narrow lanes; 0 = off, fine for a hand-painted mask)')
-    ap.add_argument('--dilate', type=float, default=0.10, help='[m] wall dilation before the flood fill')
+    ap.add_argument('--dilate', type=float, default=0.10, help='[m] closes gaps in the walls for the flood fill only (--prepare); not a margin')
     ap.add_argument('--reverse', action='store_true', help='raceline against the mapping direction')
     ap.add_argument('--plot', action='store_true', help='save gb_optimizer debug plots (no window)')
     ap.add_argument('--prepare', action='store_true', help='only write the mask to paint, then stop')
@@ -221,7 +226,8 @@ def main():
     gp.input_path = cfg
     gp.test_on_car, gp.map_editor, gp.map_editor_mapping = False, False, False
     gp.create_map, gp.show_plots, gp.watershed = False, a.plot, True
-    gp.safety_width, gp.safety_width_sp = a.safety_width, a.safety_width_sp
+    gp.safety_width = gp.safety_width_sp = a.car_width + 2.0 * a.wall_gap
+    print(f'wall gap {a.wall_gap:.2f} m -> gb_optimizer safety width {gp.safety_width:.3f} m')
     gp.map_name, gp.map_dir, gp.reverse_mapping = mask_name, out, a.reverse
     gp.map_resolution = res
     gp.map_origin = gpn.Pose()
