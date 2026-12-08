@@ -18,3 +18,7 @@ bag = ["dep:mcap", "dep:memmap2", "dep:serde_json"]
 [[bin]]
 name = "vehid"
 required-features = ["bag"]
+
+[[bin]]
+name = "laps"
+required-features = ["bag"]
