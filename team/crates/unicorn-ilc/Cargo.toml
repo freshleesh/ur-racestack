@@ -1,0 +1,8 @@
+[package]
+name = "unicorn-ilc"
+description = "UNICORN Racing: lap-to-lap learning (ILC) of a feed-forward curvature correction per raceline position"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

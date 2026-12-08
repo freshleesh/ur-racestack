@@ -1211,6 +1211,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicorn-ilc"
+version = "0.1.0"
+
+[[package]]
 name = "unicorn-next"
 version = "0.1.0"
 dependencies = [
@@ -1239,6 +1243,7 @@ dependencies = [
  "unicorn-control",
  "unicorn-core",
  "unicorn-globalplan",
+ "unicorn-ilc",
  "unicorn-next",
  "unicorn-obsmap",
  "unicorn-overtake",

@@ -172,6 +172,10 @@ class FFController:
         # inside every right bend (S at s 27-31, s 12-16).
         self.slip_right = slip_right
         self.slip_offset = slip_offset
+        # ILC (2026-12-08): learned curvature correction per raceline position, added to the feed-forward at the
+        # preview point. Table from the ilc node (/ilc/kappa): ilc_ds spacing, ilc_k values over one lap; None = off.
+        self.ilc_ds = None
+        self.ilc_k = None
         # right turns steer less than left for the same command (servo range 0.29 left / 0.40 right of centre with one
         # linear gain): the steering gain for k_cmd < 0 is multiplied by g_right.
         self.g_right = g_right
@@ -195,6 +199,14 @@ class FFController:
             return float(np.interp(v, tv, tg))
         slope = (tg[-1] - tg[-2]) / (tv[-1] - tv[-2])
         return float(max(0.4, tg[-1] + slope * (v - tv[-1])))
+
+    def ilc_at(self, s):
+        """learned curvature correction at raceline position s (wraps over the lap, linear between bins)"""
+        n = len(self.ilc_k)
+        x = (s % (n * self.ilc_ds)) / self.ilc_ds
+        i = int(x) % n
+        f = x - int(x)
+        return float((1 - f) * self.ilc_k[i] + f * self.ilc_k[(i + 1) % n])
 
     def slip_k(self, kappa):
         """slip coefficient [rad per m/s^2] of the turn direction (kappa > 0: left)"""
@@ -226,6 +238,8 @@ class FFController:
             k0 = self.line.at(sp, self.line.kappa)
             dk = (self.line.at(sp + h, self.line.kappa) - self.line.at(sp - h, self.line.kappa)) / (2 * h)
             k_ff += self.slip_ff * self.slip_k(k0) * vv * vv * dk
+        if self.ilc_k is not None and len(self.ilc_k) > 1:
+            k_ff += self.ilc_at(s + vv * pre)
         if self.slip_per_ay or self.slip_right or self.slip_offset:
             kl = self.line.at(s, self.line.kappa)
             e_psi = wrap(e_psi + self.slip_offset - self.slip_k(kl) * vv * vv * kl)

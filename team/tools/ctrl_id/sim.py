@@ -72,7 +72,9 @@ class Car:
         self.yaw += r * dt
 
 
-def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None, servo=None):
+def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None, servo=None, ilc=None):
+    """ilc: dict(gain, smooth_m, max, ds) = lap-to-lap learning of a feed-forward curvature correction per position, the
+    same update as the ros ilc node (2026-12-08): after each lap k(s) <- clip(smooth(k(s) + gain * feedback(s)))."""
     cfg = cfg or ctrl_cfg(); car_p = dict(CAR, **(car or {}))
     SERVO_OFF, SERVO_GAIN, SERVO_MIN, SERVO_MAX = servo or (globals()['SERVO_OFF'], globals()['SERVO_GAIN'],
                                                             globals()['SERVO_MIN'], globals()['SERVO_MAX'])
@@ -91,6 +93,10 @@ def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None, servo=None)
         Lr.norm = C.g_table
     Lr.right = C.g_right
     car_ = Car(car_p, line.x[0], line.y[0], line.psi[0])
+    if ilc:
+        nb = int(round(line.length / ilc['ds']))
+        C.ilc_ds, C.ilc_k = line.length / nb, np.zeros(nb)
+        acc, cnt, acc_e, s_prev = np.zeros(nb), np.zeros(nb), np.zeros(nb), None
     n_ctrl = int(round(0.02 / dt))
     hist = []                                              # (t, steer cmd, speed cmd) for the actuator delays
     d_cmd, v_cmd = 0.0, 0.0
@@ -105,6 +111,25 @@ def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None, servo=None)
             r_meas = car_.r + rng.normal(0, car_p['gyro_sd'])
             out = C.step(px, py, pyaw, v_meas, 0.02)
             Lr.push_cmd(t, out['delta'])
+            if ilc:
+                sc = out['s']
+                if s_prev is not None and s_prev - sc > 0.5 * line.length:          # lap done: learn
+                    m = cnt > 0
+                    if ilc.get('signal', 'e') == 'e':
+                        # lateral error of the lap, taken lead_m further on: a curvature change shows in e only later
+                        e_l = np.where(m, acc_e / np.maximum(cnt, 1), 0.0)
+                        sh = int(round(ilc.get('lead_m', 1.0) / C.ilc_ds))
+                        k = C.ilc_k - ilc['gain'] * np.roll(e_l, -sh)
+                    else:
+                        fb = np.where(m, acc / np.maximum(cnt, 1), 0.0)
+                        k = C.ilc_k + ilc['gain'] * fb
+                    w = max(1, int(round(ilc['smooth_m'] / C.ilc_ds)))
+                    k = np.convolve(np.r_[k[-w:], k, k[:w]], np.ones(2 * w + 1) / (2 * w + 1), 'valid')
+                    C.ilc_k = np.clip(k, -ilc['max'], ilc['max'])
+                    acc[:], cnt[:], acc_e[:] = 0.0, 0.0, 0.0
+                b_ = int((sc % line.length) / C.ilc_ds) % nb
+                acc[b_] += out['kappa_cmd'] - out['kappa_ff']; acc_e[b_] += out['e']; cnt[b_] += 1
+                s_prev = sc
             if cfg.get('learn_g', True):
                 C.g = Lr.update(t, v_meas, r_meas, 0.02, frozen=out['saturated'] or abs(v_meas * r_meas) > cfg['learn_ay_max'])
             servo = min(max(SERVO_OFF + SERVO_GAIN * out['delta'], SERVO_MIN), SERVO_MAX)

@@ -238,6 +238,15 @@ modules:
     layer: tools
     description: racestack messages -> standard topics (raceline, state, paths, obstacles, laps), when the racing stack runs.
     launch: ["${ur_pit_bin}/ur_pit_adapter"]
+  - id: ilc
+    name: Lap learning ILC (UNICORN)
+    layer: tools
+    description: "Learns a curvature correction per raceline position from each lap's lateral error (gain 0.3, lead 1.5 m, smoothed 1 m, max 0.3 1/m) -> /ilc/kappa; ff_controller adds it while it follows the raceline (ff param ilc). Restart this module to forget what it learned. It also learns localization errors that repeat at a place."
+    nodes: [ilc]
+    launch: [ros2, run, unicorn_nodes, ilc, --ros-args, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv"]
+    requires: [/ff/debug]
+    provides:
+      - {topic: /ilc/kappa, type: std_msgs/msg/Float64MultiArray}
   - id: vehid
     name: Vehicle model (UNICORN)
     layer: tools

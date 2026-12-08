@@ -6,7 +6,7 @@ Inputs : /car_state/odom (pose in map: locest or racestack's slam_node, pose_top
          /microstrain/imu/data (yaw rate, rotated into base_link via TF), raceline maps/<map>/raceline/raceline.csv
 Output : /drive (-> cmd_gate -> VESC)
 Debug  : /ff/raceline (Path, latched), /ff/target (PointStamped: preview point),
-         /ff/debug (Float64MultiArray: e, e_psi, kappa_ff, kappa_cmd, delta, v_cmd, g, s, v, yaw_rate)
+         /ff/debug (Float64MultiArray: e, e_psi, kappa_ff, kappa_cmd, delta, v_cmd, g, s, v, yaw_rate, on raceline 1/0)
 
 Safety (car stops: speed 0, steering held; cmd_gate also zeroes after its own timeout):
   - pose older than pose_timeout          -> stop until fresh poses return
@@ -64,7 +64,7 @@ def static_tf_buffer(node):
 
 
 class FFNode(Node):
-    LIVE = ('g_right', 'slip_per_ay', 'slip_ff', 'slip_right', 'slip_offset', 'speed_scale', 'v_max', 'tau', 'ff_preview', 'zeta', 'l_min', 'enabled', 'resume', 'learn_g',
+    LIVE = ('ilc', 'g_right', 'slip_per_ay', 'slip_ff', 'slip_right', 'slip_offset', 'speed_scale', 'v_max', 'tau', 'ff_preview', 'zeta', 'l_min', 'enabled', 'resume', 'learn_g',
             'auto_resume', 'off_line_stop')
 
     def __init__(self):
@@ -111,6 +111,10 @@ class FFNode(Node):
         # not because the steering gain changed (rec_1121_2002: g 1.15 -> 0.78 above |a_y| 4.5, learned 0.90
         # then the hairpin needed more steering than the limit)
         self.learn_ay_max = P('learn_ay_max', 3.5)
+        # ILC (2026-12-08): the ilc node (ros/src/bin/ilc.rs) learns a curvature correction per raceline position from
+        # the laps; it is added to the feed-forward while ff follows the raceline (not a local plan). Live: ilc false.
+        self.use_ilc = P('ilc', True)
+        self.ilc_table = None
         self.enabled = P('enabled', True)
         self.declare_parameter('resume', False)
         self.add_on_set_parameters_callback(self.on_params)
@@ -142,6 +146,7 @@ class FFNode(Node):
                 self.get_logger().info(f'following the local plan on {self.path_topic} (raceline when none for {self.path_timeout} s)')
             except ImportError:
                 self.get_logger().error(f'path_topic {self.path_topic}: ur_msgs not available, following the raceline')
+        self.create_subscription(Float64MultiArray, '/ilc/kappa', self.ilc_cb, latched)
         self.create_timer(1.0 / self.rate, self.tick)
         self.create_timer(1.0, self.publish_state)
         self.get_logger().info(
@@ -157,6 +162,8 @@ class FFNode(Node):
                 self.ctrl.g_right = float(p.value); self.learner.right = float(p.value)
             elif p.name == 'slip_per_ay':
                 self.ctrl.slip_per_ay = float(p.value)
+            elif p.name == 'ilc':
+                self.use_ilc = bool(p.value)
             elif p.name == 'slip_ff':
                 self.ctrl.slip_ff = float(p.value)
             elif p.name == 'slip_right':
@@ -228,6 +235,11 @@ class FFNode(Node):
         self.ctrl.v_cmd = 0.0
         self.drive_pub.publish(msg)
 
+    def ilc_cb(self, m):
+        d = list(m.data)
+        if len(d) > 9 and d[0] > 0:
+            self.ilc_table = (float(d[0]), np.asarray(d[1:], float))
+
     def tick(self):
         now = self.get_clock().now().nanoseconds * 1e-9
         dt = 1.0 / self.rate if self.t_last is None else min(max(now - self.t_last, 1e-3), 0.1)
@@ -245,6 +257,10 @@ class FFNode(Node):
         line = self.path[1] if self.path is not None and now - self.path[0] < self.path_timeout else self.global_line
         if line is not self.ctrl.line:
             self.ctrl.line, self.ctrl.hint = line, None      # another line: its indices differ
+        if self.use_ilc and self.ilc_table is not None and line is self.global_line:
+            self.ctrl.ilc_ds, self.ctrl.ilc_k = self.ilc_table
+        else:
+            self.ctrl.ilc_k = None
         out = self.ctrl.step(x, y, yaw, self.v, dt)
         if self.off_line_stop and (abs(out['e']) > self.max_e or abs(out['e_psi']) > self.max_epsi):
             self.latched = f"e {out['e']:.2f} m, e_psi {math.degrees(out['e_psi']):.0f} deg at s {out['s']:.1f}"
@@ -271,7 +287,7 @@ class FFNode(Node):
 
         d = Float64MultiArray()
         d.data = [out['e'], out['e_psi'], out['kappa_ff'], out['kappa_cmd'], out['delta'], out['v_cmd'],
-                  out['g_eff'], out['s'], self.v, self.yaw_rate]
+                  out['g_eff'], out['s'], self.v, self.yaw_rate, 1.0 if line is self.global_line else 0.0]
         self.dbg_pub.publish(d)
         line = self.ctrl.line
         sp = out['s'] + max(self.v, 0.0) * (self.ctrl.ff_preview or self.ctrl.tau)
