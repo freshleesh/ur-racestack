@@ -51,3 +51,9 @@ the simple localizer bent its heading to fit them (heading minus gyro repeated p
   Heading minus gyro (high-passed) rms on bag_1796699646: old simple 1.09, new simple 0.43, new two-stage 0.20 deg.
 - grid/, raceline/ and locest/map.npz unchanged. The raceline keeps >= 0.30 m to the new curves (walls 0-0.24 m
   farther than before).
+
+## 2026-12-08: speed profile a_acc 3.0 / a_dec 3.5 (was 4.5 / 4.5), new steering values
+The car could not do 4.5: on bag_1796695975 / bag_1796699646 (true speed from the pose) acceleration tops out at
++2.7..2.9 m/s^2 with the wheels spinning 18-21 % (35 A), braking at -3.3..-3.9 with the wheels 13-16 % slow; the speed
+lagged the plan by 0.4 m/s both ways. speed_profile.py --a-y 4.0 --a-acc 3.0 --a-dec 3.5 --v-max 6.5 --steer-left 0.45
+--steer-right 0.55 --c-right 0.83 --wheelbase 0.325 --steer-margin 0.94 -> est lap 10.55 s (driven laps were 10.9 s).
