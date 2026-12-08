@@ -25,7 +25,7 @@
     <param name="use_odometry" value="true"/>
     <param name="odom_timeout_s" value="0.2"/>
     <param name="odom_speed_only" value="$(eval '\'$(var imu_topic)\' != \'\'')"/>
-    <param name="odom_speed_scale" value="1.0"/>  <!-- nuc14: speed_to_erpm_gain 4675 (re-checked 2026-12-08 on slow laps of map_1207_1629: wheel/path 0.994-1.000); the wheel still reads long when the tyres slip -->
+    <param name="odom_speed_scale" value="1.0"/>  <!-- nuc14: speed_to_erpm_gain 5216 since 2026-12-08 evening (9.5 cm wheels; 4675 on the 10.6 cm wheels checked wheel/path 0.994-1.000); the wheel still reads long when the tyres slip -->
     <param name="base_frame" value="base_link"/>
     <param name="relocalization" value="true"/>
     <param name="threaded_graph" value="true"/>

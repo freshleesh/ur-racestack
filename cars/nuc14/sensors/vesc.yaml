@@ -6,13 +6,14 @@
   ros__parameters:
     servo_max: 0.89
     servo_min: 0.06
-    speed_max: 46750.0
+    speed_max: 46750.0    # erpm clamp: 10 m/s on the 10.6 cm wheels, 8.96 m/s on the 9.5 cm wheels (2026-12-08)
     speed_min: -46750.0
 /vesc/ackermann_to_vesc_node:
   ros__parameters:
     # 2026-12-08: 4560 for a few hours was a mistake (pose path with the old locest jumps + a sign error in the raceline
     # length correction). With a clean pose (replay, gate 0.6/0.3) bag_1796698616 gives wheel/path 0.994-1.000 at 4675.
-    speed_to_erpm_gain: 4675.0
+    # 2026-12-08 evening: wheels 10.6 -> 9.5 cm diameter: 4675 * 10.6 / 9.5 = 5216 (scaled, not yet re-measured).
+    speed_to_erpm_gain: 5216.0
     speed_to_erpm_offset: 0.0
     # 2026-12-08 measured (servo held by script, car pushed by hand through half circles, rear-axle diameter):
     # left -0.71, right -0.86 servo/rad (right turns ~17 % weaker per servo unit: ff g_right 0.83); left end saturates
@@ -21,7 +22,7 @@
     steering_angle_to_servo_offset: 0.463
 /vesc/vesc_to_odom_node:
   ros__parameters:
-    speed_to_erpm_gain: 4675.0
+    speed_to_erpm_gain: 5216.0
     speed_to_erpm_offset: 0.0
     steering_angle_to_servo_gain: -0.72
     steering_angle_to_servo_offset: 0.463
