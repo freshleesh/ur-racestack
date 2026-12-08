@@ -63,3 +63,6 @@ The 2.5 m/s cap (s 28.7-31.6 and 35.6-0.1, plus 0.5 m pads: ~27 % of the lap) he
 cost ~1.4 s a lap. At 2.5-2.9 m/s there the lateral error was <= 5-7 cm every lap on bag_1796699646 / bag_1796701107
 (23 cm once, the first lap after the start); centre to the 12-08 curves >= 0.30 m (body gap ~15 cm). Same settings as
 above plus --v-narrow 3.5 -> est lap 9.71 s. Next steps if clean: 4.0 (9.44 s), no cap (9.18 s).
+
+Same day, the user's choice: no narrow cap at all (--narrow-width 0) -> est lap 9.18 s. Watch the narrowest spot
+(s ~30, body gap ~15 cm) on the first laps; 3.5 m/s (9.71 s) is the fallback.
