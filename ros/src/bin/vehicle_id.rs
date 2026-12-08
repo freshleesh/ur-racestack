@@ -17,6 +17,7 @@
 use futures::executor::LocalPool;
 use futures::future::{select, Either};
 use futures::task::LocalSpawnExt;
+use futures::StreamExt;
 use r2r::rcl_interfaces::msg::{Parameter, ParameterValue as PValue};
 use r2r::rcl_interfaces::srv::{GetParameters, SetParameters};
 use r2r::Client;
@@ -24,7 +25,7 @@ use r2r::nav_msgs::msg::Odometry;
 use r2r::sensor_msgs::msg::Imu;
 use r2r::std_msgs::msg::{Float64MultiArray, String as StringMsg};
 use r2r::QosProfile;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -105,11 +106,28 @@ fn main() -> NodeResult {
     let window = f64_or(&y, "window", 60.0);
     let period = f64_or(&y, "period", 5.0);
     let apply = y.get("apply").and_then(serde_yaml::Value::as_bool).unwrap_or(true);
+    let apply_on = Rc::new(Cell::new(apply));
     let gain = f64_or(&y, "apply_gain", 0.3).clamp(0.0, 1.0);
     let ff = y.get("ff_node").and_then(serde_yaml::Value::as_str).unwrap_or("/ff_controller").to_string();
     let logger = node.logger().to_string();
     let pool = LocalPool::new();
     let sp = pool.spawner();
+    // live `apply` (ros2 param set /vehicle_id apply false): the node serves its parameters
+    let (handler, mut changes) = node.make_parameter_handler()?;
+    sp.spawn_local(handler)?;
+    {
+        let (on, lg) = (apply_on.clone(), logger.clone());
+        sp.spawn_local(async move {
+            while let Some((name, value)) = changes.next().await {
+                if name == "apply" {
+                    if let r2r::ParameterValue::Bool(b) = value {
+                        on.set(b);
+                        r2r::log_info!(&lg, "apply {b}");
+                    }
+                }
+            }
+        })?;
+    }
     let buf = Rc::new(RefCell::new(Buf::default()));
     let qos = || QosProfile::default().keep_last(200);
     {
@@ -204,7 +222,7 @@ fn main() -> NodeResult {
             while a.hist.len() > 3 {
                 a.hist.pop_front();
             }
-            if let (true, Some(cur), false, 3) = (apply, a.cur, a.busy, a.hist.len()) {
+            if let (true, Some(cur), false, 3) = (apply_on.get(), a.cur, a.busy, a.hist.len()) {
                 for i in 0..3 {
                     let mut v: Vec<f64> = a.hist.iter().map(|h| h[i]).collect();
                     if v.iter().any(|x| !x.is_finite()) {
@@ -245,7 +263,7 @@ fn main() -> NodeResult {
             });
         }
         let j = serde_json::json!({
-            "apply": apply, "ff_now": cur.map(|c| serde_json::json!({"slip_per_ay": c[0], "slip_right": c[1], "g_right": c[2]})),
+            "apply": apply_on.get(), "ff_now": cur.map(|c| serde_json::json!({"slip_per_ay": c[0], "slip_right": c[1], "g_right": c[2]})),
             "applied_updates": applied,
             "window_s": window, "driving_s": r.seconds,
             "slip_offset_deg": r.slip.map(|x| x.beta0.to_degrees()), "slip_per_ay": r.slip.map(|x| x.k_left),
