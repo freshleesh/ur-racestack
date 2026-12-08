@@ -191,7 +191,6 @@ def main():
     # global_waypoints.json follows raceline.csv (the one raceline; the A* planner reads the json, 2026-12-07)
     src_gw = os.path.join(WS, 'maps', a.map, 'raceline', 'global_waypoints.json')
     if os.path.exists(src_gw):
-        import shutil
         from wpnts_from_csv import sync
         if a.out:
             shutil.copy(src_gw, os.path.join(d, 'global_waypoints.json')); gw = os.path.join(d, 'global_waypoints.json')
