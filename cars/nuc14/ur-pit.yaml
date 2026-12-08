@@ -78,9 +78,9 @@ slots:
           - {topic: /map, type: nav_msgs/msg/OccupancyGrid, hz: 0}
       - id: locest
         name: locest (UNICORN)
-        description: "unicorn-racing-2027 locest_ros on maps/${map}/locest/curves.npz; estimator simple since 2026-12-07 (each scan on the curve map; the 7 m two-stage submap smeared after the U-turns of map_1207_1629, 30-45 cm off; for the two-stage remove estimator:=simple, submap slider = est.two_sub_L) Start: car still ~1 s (gyro bias), then Initial Pose. Also publishes the map grid on /map."
+        description: "unicorn-racing-2027 locest_ros on maps/${map}/locest/curves.npz; two-stage (lidar-odometry submap, slider = est.two_sub_L) again since 2026-12-08: its 30-45 cm on map_1207_1629 came from the centre island having moved, fixed by the 12-08 curves; simple = add estimator:=simple Start: car still ~1 s (gyro bias), then Initial Pose. Also publishes the map grid on /map."
         nodes: [locest]
-        launch: [ros2, launch, locest_ros, locest.launch.py, "map:=${map}", "maps_root:=/work/unicorn-rs/cars/nuc14/maps", "submap:=${submap}", child_frame:=base_link, imu_topic:=/imu/data_raw, grid_topic:=/map, estimator:=simple]
+        launch: [ros2, launch, locest_ros, locest.launch.py, "map:=${map}", "maps_root:=/work/unicorn-rs/cars/nuc14/maps", "submap:=${submap}", child_frame:=base_link, imu_topic:=/imu/data_raw, grid_topic:=/map]
         grace_s: 15
         requires: [/scan, /imu/data_raw, /vesc/odom]
         provides:
