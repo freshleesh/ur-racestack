@@ -21,13 +21,15 @@ pub struct Params {
     pub lead_m: f64,
     pub smooth_m: f64,
     pub max: f64,
-    /// a lap is learned only when this share of its bins got samples
+    /// a lap is learned only when this share of its bins has a value (measured or filled)
     pub min_coverage: f64,
+    /// empty bins up to this long between measured ones are filled linearly [m]
+    pub fill_m: f64,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { ds: 0.1, gain: 0.3, lead_m: 1.5, smooth_m: 1.0, max: 0.3, min_coverage: 0.9 }
+        Self { ds: 0.1, gain: 0.3, lead_m: 1.5, smooth_m: 1.0, max: 0.3, min_coverage: 0.9, fill_m: 0.5 }
     }
 }
 
@@ -87,10 +89,33 @@ impl Ilc {
     /// Learn from the samples since the last lap (if it covered enough of the line) and start a new lap.
     pub fn lap_done(&mut self) -> LapStats {
         let n = self.n();
-        let have = self.cnt.iter().filter(|&&c| c > 0).count();
+        let mut e: Vec<f64> = (0..n).map(|i| if self.cnt[i] > 0 { self.acc[i] / f64::from(self.cnt[i]) } else { f64::NAN }).collect();
+        // empty bins between samples (at 6.5 m/s and 50 Hz the car moves 13 cm per sample, more than a 10 cm bin):
+        // linear between the nearest filled neighbours (closed lap) when the gap is at most fill_m long
+        let max_gap = (self.p.fill_m / self.ds).round() as usize;
+        let filled: Vec<usize> = (0..n).filter(|&i| self.cnt[i] > 0).collect();
+        let mut have = filled.len();
+        if !filled.is_empty() {
+            for (j, &a) in filled.iter().enumerate() {
+                let b = filled[(j + 1) % filled.len()];
+                let gap = (b + n - a) % n; // bins from a to b
+                if gap > 1 && gap <= max_gap + 1 {
+                    for k in 1..gap {
+                        let i = (a + k) % n;
+                        e[i] = e[a] + (e[b] - e[a]) * k as f64 / gap as f64;
+                        have += 1;
+                    }
+                }
+            }
+        }
+        let e: Vec<f64> = e.iter().map(|x| if x.is_finite() { *x } else { 0.0 }).collect();
         let coverage = have as f64 / n as f64;
-        let e: Vec<f64> = (0..n).map(|i| if self.cnt[i] > 0 { self.acc[i] / f64::from(self.cnt[i]) } else { 0.0 }).collect();
-        let mean_abs_e = if have > 0 { e.iter().map(|x| x.abs()).sum::<f64>() / have as f64 } else { f64::NAN };
+        let n_meas = self.cnt.iter().filter(|&&c| c > 0).count();
+        let mean_abs_e = if n_meas > 0 {
+            (0..n).filter(|&i| self.cnt[i] > 0).map(|i| e[i].abs()).sum::<f64>() / n_meas as f64
+        } else {
+            f64::NAN
+        };
         let learned = coverage >= self.p.min_coverage;
         if learned {
             let lead = (self.p.lead_m / self.ds).round() as usize;
@@ -135,6 +160,20 @@ mod tests {
         assert!(ilc.k.iter().all(|&k| k < 0.0 && k >= -0.3));
         // car left of the line (e > 0) -> learn right (negative) curvature: 3 laps x 0.3 x 0.1
         assert!((ilc.k[50] + 0.09).abs() < 1e-9);
+    }
+
+    #[test]
+    fn fast_samples_skipping_bins_still_learn() {
+        // 0.13 m per sample over 0.1 m bins: about a quarter of the bins stay empty
+        let mut ilc = Ilc::new(10.0, Params::default());
+        let mut s = 0.0;
+        while s < 10.0 {
+            ilc.push(s, 0.1);
+            s += 0.13;
+        }
+        let st = ilc.push(0.0, 0.1).unwrap();
+        assert!(st.learned, "coverage {}", st.coverage);
+        assert!(ilc.k.iter().all(|&k| (k + 0.03).abs() < 1e-9));
     }
 
     #[test]
