@@ -353,6 +353,11 @@ impl ObstacleMap {
     }
 
     /// Occupied static points (kept whether seen or not).
+    /// Debug: the cells whose point lies within `r` of (x, y): (x, y, hits, misses, dynamic).
+    pub fn cells_near(&self, x: f64, y: f64, r: f64) -> Vec<(f64, f64, u32, u32, bool)> {
+        self.cells.values().filter(|c| (c.x - x).hypot(c.y - y) < r).map(|c| (c.x, c.y, c.hits, c.miss, c.dynamic)).collect()
+    }
+
     pub fn static_points(&self) -> Vec<(f64, f64)> {
         self.cells.values().filter(|c| self.confirmed(c) && !c.dynamic).map(|c| (c.x, c.y)).collect()
     }

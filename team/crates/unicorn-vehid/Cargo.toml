@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+unicorn-obsmap = { path = "../unicorn-obsmap" }
 mcap = { version = "0.26", optional = true }
 memmap2 = { version = "0.9", optional = true }
 serde_json = { workspace = true, optional = true }
@@ -21,4 +22,16 @@ required-features = ["bag"]
 
 [[bin]]
 name = "laps"
+required-features = ["bag"]
+
+[[bin]]
+name = "avoid"
+required-features = ["bag"]
+
+[[bin]]
+name = "probe"
+required-features = ["bag"]
+
+[[bin]]
+name = "obsreplay"
 required-features = ["bag"]

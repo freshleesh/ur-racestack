@@ -8,56 +8,71 @@ use std::fs::File;
 use std::path::Path;
 
 /// Little-endian CDR reader; alignment counts from the byte after the 4-byte encapsulation header.
-struct Cdr<'a> {
+pub struct Cdr<'a> {
     b: &'a [u8],
     p: usize,
 }
 
 impl<'a> Cdr<'a> {
-    fn new(b: &'a [u8]) -> Option<Self> {
+    pub fn new(b: &'a [u8]) -> Option<Self> {
         if b.len() < 4 || b[1] != 0x01 {
             return None; // not little-endian CDR
         }
         Some(Self { b: &b[4..], p: 0 })
     }
-    fn align(&mut self, n: usize) {
+    pub fn align(&mut self, n: usize) {
         self.p = self.p.div_ceil(n) * n;
     }
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+    pub fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         self.align(n.min(8));
         let s = self.b.get(self.p..self.p + n)?;
         self.p += n;
         Some(s)
     }
-    fn u32(&mut self) -> Option<u32> {
+    pub fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
-    fn i32(&mut self) -> Option<i32> {
+    pub fn i32(&mut self) -> Option<i32> {
         Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
-    fn i16(&mut self) -> Option<i16> {
+    pub fn i16(&mut self) -> Option<i16> {
         Some(i16::from_le_bytes(self.take(2)?.try_into().ok()?))
     }
-    fn f64(&mut self) -> Option<f64> {
+    pub fn f64(&mut self) -> Option<f64> {
         Some(f64::from_le_bytes(self.take(8)?.try_into().ok()?))
     }
-    fn string(&mut self) -> Option<()> {
+    pub fn string(&mut self) -> Option<()> {
         let n = self.u32()? as usize;
         self.b.get(self.p..self.p + n)?;
         self.p += n;
         Some(())
     }
-    fn header(&mut self) -> Option<f64> {
+    pub fn str(&mut self) -> Option<String> {
+        let n = self.u32()? as usize;
+        let b = self.b.get(self.p..self.p + n)?;
+        self.p += n;
+        Some(String::from_utf8_lossy(b).trim_end_matches('\0').to_string())
+    }
+    pub fn u8(&mut self) -> Option<u8> {
+        Some(self.take(1)?[0])
+    }
+    pub fn bytes(&mut self) -> Option<&'a [u8]> {
+        let n = self.u32()? as usize;
+        let b = self.b.get(self.p..self.p + n)?;
+        self.p += n;
+        Some(b)
+    }
+    pub fn header(&mut self) -> Option<f64> {
         let sec = self.i32()?;
         let ns = self.u32()?;
         self.string()?;
         Some(f64::from(sec) + f64::from(ns) * 1e-9)
     }
-    fn f64s(&mut self, n: usize) -> Option<Vec<f64>> {
+    pub fn f64s(&mut self, n: usize) -> Option<Vec<f64>> {
         (0..n).map(|_| self.f64()).collect()
     }
     /// std_msgs/MultiArrayLayout
-    fn layout(&mut self) -> Option<()> {
+    pub fn layout(&mut self) -> Option<()> {
         let n = self.u32()?;
         for _ in 0..n {
             self.string()?;
@@ -104,6 +119,42 @@ fn i16_array(m: &[u8]) -> Option<Vec<i16>> {
     c.layout()?;
     let n = c.u32()? as usize;
     (0..n).map(|_| c.i16()).collect()
+}
+
+/// The `*.mcap` files of a bag folder (or the one file), in name order.
+pub fn files(path: &Path) -> Result<Vec<std::path::PathBuf>, String> {
+    let files: Vec<std::path::PathBuf> = if path.is_dir() {
+        let mut v: Vec<_> = std::fs::read_dir(path)
+            .map_err(|e| format!("{}: {e}", path.display()))?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "mcap"))
+            .collect();
+        v.sort();
+        v
+    } else {
+        vec![path.to_path_buf()]
+    };
+    if files.is_empty() {
+        return Err(format!("{}: no .mcap file", path.display()));
+    }
+    Ok(files)
+}
+
+/// Calls `f(topic, log time [s], CDR bytes)` for every message of the given topics, in file order.
+pub fn for_each(path: &Path, topics: &[&str], mut f: impl FnMut(&str, f64, &[u8])) -> Result<(), String> {
+    for fp in files(path)? {
+        let file = File::open(&fp).map_err(|e| format!("{}: {e}", fp.display()))?;
+        // SAFETY: read-only map of a bag file nobody writes while we read it.
+        let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| format!("{}: {e}", fp.display()))?;
+        for msg in mcap::MessageStream::new(&map).map_err(|e| format!("{}: {e}", fp.display()))? {
+            let msg = msg.map_err(|e| format!("{}: {e}", fp.display()))?;
+            if topics.contains(&msg.channel.topic.as_str()) {
+                f(&msg.channel.topic, msg.log_time as f64 * 1e-9, &msg.data);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// All `*.mcap` files of a bag folder (or one file), in name order.
