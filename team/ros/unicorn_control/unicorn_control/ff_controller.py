@@ -64,7 +64,7 @@ def static_tf_buffer(node):
 
 
 class FFNode(Node):
-    LIVE = ('g_right', 'slip_per_ay', 'speed_scale', 'v_max', 'tau', 'ff_preview', 'zeta', 'l_min', 'enabled', 'resume', 'learn_g',
+    LIVE = ('g_right', 'slip_per_ay', 'slip_ff', 'speed_scale', 'v_max', 'tau', 'ff_preview', 'zeta', 'l_min', 'enabled', 'resume', 'learn_g',
             'auto_resume', 'off_line_stop')
 
     def __init__(self):
@@ -99,7 +99,7 @@ class FFNode(Node):
             v_min_cmd=P('v_min_cmd', 0.5), accel=P('accel', 1.5), decel=P('decel', 3.0),
             speed_preview=P('speed_preview', 0.25), ff_preview=P('ff_preview', 0.2),
             g_table_v=list(P('g_table_v', [0.0])), g_table_g=list(P('g_table_g', [0.0])),
-            slip_per_ay=P('slip_per_ay', 0.0), g_right=P('g_right', 1.0))
+            slip_per_ay=P('slip_per_ay', 0.0), g_right=P('g_right', 1.0), slip_ff=P('slip_ff', 0.0))
         self.learner = GainLearner(g0=self.ctrl.g, tau=P('learn_delay', self.ctrl.tau), L=self.ctrl.L,
                                    g_min=P('g_min', 0.6), g_max=P('g_max', 1.8))
         if self.ctrl.g_tv is not None:
@@ -156,6 +156,8 @@ class FFNode(Node):
                 self.ctrl.g_right = float(p.value); self.learner.right = float(p.value)
             elif p.name == 'slip_per_ay':
                 self.ctrl.slip_per_ay = float(p.value)
+            elif p.name == 'slip_ff':
+                self.ctrl.slip_ff = float(p.value)
             elif p.name == 'speed_scale':
                 if not 0.0 <= p.value <= 1.0:
                     return SetParametersResult(successful=False, reason='speed_scale in [0, 1]')

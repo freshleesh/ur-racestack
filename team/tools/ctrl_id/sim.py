@@ -27,7 +27,9 @@ SERVO_OFF, SERVO_GAIN, SERVO_MIN, SERVO_MAX = 0.463, -0.72, 0.06, 0.89
 SERVO_OLD = (0.285, -1.0, 0.01, 0.70)
 
 # c_right 0.778 before the 11-30 servo re-centring (g_right 1.0 now)
-CAR = dict(L=0.325, T_steer=0.04, tau_steer=0.06, c_right=0.83, D=0.0065, a_max=6.2, D_r=0.026,
+# 2026-12-08 measured: steering 0.07 s delay (0.03 ff -> drive gate -> arbiter + 0.04 servo) + 0.06 s lag; body slip
+# beta = -0.021 rad per m/s^2 a_y (bag_1796695975 / bag_1796699646, course vs heading on the 12-08 curves)
+CAR = dict(L=0.325, T_steer=0.07, tau_steer=0.06, c_right=0.83, D=0.0065, a_max=6.2, D_r=0.021,
            T_v=0.06, tau_v=0.20, a_acc_max=6.0, a_dec_max=4.0,
            wheel_spin=0.021, wheel_lock=0.005, pose_sd=0.01, yaw_sd=math.radians(0.2), gyro_sd=0.02)
 
@@ -82,7 +84,7 @@ def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None, servo=None)
                      v_min_cmd=cfg['v_min_cmd'], accel=cfg['accel'], decel=cfg['decel'],
                      speed_preview=cfg['speed_preview'], ff_preview=cfg['ff_preview'],
                      g_table_v=cfg['g_table_v'], g_table_g=cfg['g_table_g'],
-                     slip_per_ay=cfg['slip_per_ay'], g_right=cfg['g_right'])
+                     slip_per_ay=cfg['slip_per_ay'], g_right=cfg['g_right'], slip_ff=cfg.get('slip_ff', 0.0))
     Lr = GainLearner(g0=C.g, tau=cfg['learn_delay'], L=C.L, g_min=cfg['g_min'], g_max=cfg['g_max'])
     if C.g_tv is not None:
         Lr.norm = C.g_table
