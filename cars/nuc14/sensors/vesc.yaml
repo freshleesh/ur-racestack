@@ -10,7 +10,7 @@
     speed_min: -46750.0
 /vesc/ackermann_to_vesc_node:
   ros__parameters:
-    speed_to_erpm_gain: 4675.0
+    speed_to_erpm_gain: 4560.0       # 2026-12-08 bag_1796698616 (0.3x ff, <2 m/s, no spin): wheel read 2.5 % short at 4675
     speed_to_erpm_offset: 0.0
     # 2026-12-08 measured (servo held by script, car pushed by hand through half circles, rear-axle diameter):
     # left -0.71, right -0.86 servo/rad (right turns ~17 % weaker per servo unit: ff g_right 0.83); left end saturates
@@ -19,7 +19,7 @@
     steering_angle_to_servo_offset: 0.463
 /vesc/vesc_to_odom_node:
   ros__parameters:
-    speed_to_erpm_gain: 4675.0
+    speed_to_erpm_gain: 4560.0
     speed_to_erpm_offset: 0.0
     steering_angle_to_servo_gain: -0.72
     steering_angle_to_servo_offset: 0.463
