@@ -67,7 +67,7 @@ class Car:
                     lo = mid
             r = 0.5 * (lo + hi)
         self.r = r
-        beta = -p['D_r'] * v * r
+        beta = p.get('beta0', 0.0) - (p['D_r'] if r >= 0 else p.get('D_r_right', p['D_r'])) * v * r
         self.x += v * math.cos(self.yaw + beta) * dt; self.y += v * math.sin(self.yaw + beta) * dt
         self.yaw += r * dt
 
@@ -84,7 +84,8 @@ def run(cfg=None, car=None, T=90.0, seed=0, dt=0.002, raceline=None, servo=None)
                      v_min_cmd=cfg['v_min_cmd'], accel=cfg['accel'], decel=cfg['decel'],
                      speed_preview=cfg['speed_preview'], ff_preview=cfg['ff_preview'],
                      g_table_v=cfg['g_table_v'], g_table_g=cfg['g_table_g'],
-                     slip_per_ay=cfg['slip_per_ay'], g_right=cfg['g_right'], slip_ff=cfg.get('slip_ff', 0.0))
+                     slip_per_ay=cfg['slip_per_ay'], g_right=cfg['g_right'], slip_ff=cfg.get('slip_ff', 0.0),
+                     slip_right=(None if cfg.get('slip_right', -1.0) < 0 else cfg['slip_right']), slip_offset=cfg.get('slip_offset', 0.0))
     Lr = GainLearner(g0=C.g, tau=cfg['learn_delay'], L=C.L, g_min=cfg['g_min'], g_max=cfg['g_max'])
     if C.g_tv is not None:
         Lr.norm = C.g_table

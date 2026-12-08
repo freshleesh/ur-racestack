@@ -149,7 +149,7 @@ class FFController:
                  steer_max_left=0.31, steer_max_right=0.31, steer_rate=8.0,
                  speed_scale=0.3, v_max=3.0, v_min_cmd=0.5, accel=2.0, decel=3.0,
                  speed_preview=0.25, v_gain_floor=0.5, ff_preview=None, g_table_v=None, g_table_g=None,
-                 slip_per_ay=0.0, g_right=1.0, slip_ff=0.0):
+                 slip_per_ay=0.0, g_right=1.0, slip_ff=0.0, slip_right=None, slip_offset=0.0):
         self.line, self.L, self.tau, self.zeta, self.l_min = line, L, tau, zeta, l_min
         self.g = g
         self.steer_max_left, self.steer_max_right, self.steer_rate = steer_max_left, steer_max_right, steer_rate
@@ -165,6 +165,13 @@ class FFController:
         # kappa + slip_per_ay * v^2 * dkappa/ds. Without it the car turns in too little while beta builds up at a corner
         # entry and runs wide (map_1207_1629 s 17-22: 20-27 cm at 3-5 m/s; measured beta = -0.021 rad per m/s^2 a_y).
         self.slip_ff = slip_ff
+        # 2026-12-08: the slip is not symmetric. slip_per_ay holds for left turns (a_y > 0), slip_right for right turns
+        # (None = the same), and slip_offset [rad] is the course - heading on a straight (laser yaw / rear toe):
+        # beta(a_y) = slip_offset - k_side * a_y. Measured on 3 runs of map_1207_1629: left 0.021-0.027, right
+        # -0.003..0.014 rad per m/s^2, offset +0.2..+0.7 deg; with the left value on both sides the car cut 8-11 cm
+        # inside every right bend (S at s 27-31, s 12-16).
+        self.slip_right = slip_right
+        self.slip_offset = slip_offset
         # right turns steer less than left for the same command (servo range 0.29 left / 0.40 right of centre with one
         # linear gain): the steering gain for k_cmd < 0 is multiplied by g_right.
         self.g_right = g_right
@@ -189,6 +196,12 @@ class FFController:
         slope = (tg[-1] - tg[-2]) / (tv[-1] - tv[-2])
         return float(max(0.4, tg[-1] + slope * (v - tv[-1])))
 
+    def slip_k(self, kappa):
+        """slip coefficient [rad per m/s^2] of the turn direction (kappa > 0: left)"""
+        if kappa < 0 and self.slip_right is not None:
+            return self.slip_right
+        return self.slip_per_ay
+
     def g_eff(self, v):
         return self.g * self.g_table(abs(v))
 
@@ -208,12 +221,14 @@ class FFController:
         vv = max(v, 0.0)
         pre = self.tau if self.ff_preview is None else self.ff_preview
         k_ff = self.line.at(s + vv * pre, self.line.kappa)
-        if self.slip_ff and self.slip_per_ay:
+        if self.slip_ff and (self.slip_per_ay or self.slip_right):
             sp, h = s + vv * pre, 0.25
+            k0 = self.line.at(sp, self.line.kappa)
             dk = (self.line.at(sp + h, self.line.kappa) - self.line.at(sp - h, self.line.kappa)) / (2 * h)
-            k_ff += self.slip_ff * self.slip_per_ay * vv * vv * dk
-        if self.slip_per_ay:
-            e_psi = wrap(e_psi - self.slip_per_ay * vv * vv * self.line.at(s, self.line.kappa))
+            k_ff += self.slip_ff * self.slip_k(k0) * vv * vv * dk
+        if self.slip_per_ay or self.slip_right or self.slip_offset:
+            kl = self.line.at(s, self.line.kappa)
+            e_psi = wrap(e_psi + self.slip_offset - self.slip_k(kl) * vv * vv * kl)
         k_e, k_psi = self.gains(vv)
         k_cmd = k_ff - k_e * e - k_psi * e_psi
         g_eff = self.g_eff(vv) * (self.g_right if k_cmd < 0 else 1.0)
