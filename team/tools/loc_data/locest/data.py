@@ -119,7 +119,11 @@ def load(bag):
     odom = Z['odom'].copy()
     ws = float(os.environ.get('LOCEST_WHEEL_SCALE', '1') or 1)   # wheel speed correction (VESC speed gain off)
     odom[:, 1] *= ws
-    out = {'imu': Z['imu'], 'odom': odom, 'scans': scans, 'laser': tuple(Z['laser']), 'start': float(Z['start'])}
+    laser = tuple(Z['laser'])
+    ly = os.environ.get('LOCEST_LASER_YAW')     # [rad] override a stale base_link->laser yaw in the bag (2026-12-08:
+    if ly:                                      # mapping_control_test_1207_1629 still had 0.86 deg, remounted at 0)
+        laser = (laser[0], laser[1], float(ly))
+    out = {'imu': Z['imu'], 'odom': odom, 'scans': scans, 'laser': laser, 'start': float(Z['start'])}
     if 'imu_livox' in Z:
         out['imu_livox'] = Z['imu_livox']
     if os.environ.get('LOCEST_IMU') == 'livox' and 'imu_livox' in out:   # run the estimator / mapper on the Livox IMU

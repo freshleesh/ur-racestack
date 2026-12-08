@@ -29,9 +29,13 @@ old sideways mount, so the mapper ran with LOCEST_IMU_RPY=0,0,0.
                   line and speed. gb_optimizer's own profile stays in raceline_gb.csv.
 
 ## 2026-12-08: locest/curves.npz redone on today's track (old one kept as locest/curves_1207.npz)
-The centre island had moved 10-15 cm since 12-07 (as on the 1123 track, see the island notes): with the old curves the
-simple localizer bent its heading to fit them (heading minus gyro repeated per place, lap-to-lap corr 0.91, up to 1.4 deg)
-and the two-stage submap could not fit at all (p90 29 cm, max 52 cm). New curves:
+The 12-07 map was distorted from the start; the track had not changed. Maps built (locest.mapper, aligned to the car's
+pose) from yesterday's driving bags ff_1 and bag_1796634346 (12-07 17:50-18:10) lie 4-6 cm (median) from the new curves
+and 9-10 cm from the old ones; only the mapping bag mapping_control_test_1207_1629 gives the old shape (outer walls med
+7.8 / p90 23 cm off as well, so not a moved island). Re-mapping that bag with the laser yaw of the remount (0 instead of
+the bag's stale 0.86 deg, LOCEST_LASER_YAW) did not change it; the cause inside that bag is not known. With the old curves
+the simple localizer bent its heading to fit them (heading minus gyro repeated per place, lap-to-lap corr 0.91, up to
+1.4 deg) and the two-stage submap could not fit at all (p90 29 cm, max 52 cm). New curves:
 - mapper n1208s on bag_1796698616 (ff 0.3x, 2 laps, < 2 m/s; current TF, no LOCEST_IMU_RPY), frame rigidly fitted to the
   simple pose on the old map (`--ref`), wheel scale 1.006 (speed_to_erpm_gain 4675 right).
 - the old curves refit to those scans: curvemap/refine.py --band 0.35 --min-hits 10 --iters 4, deloop.py; the island
