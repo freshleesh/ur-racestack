@@ -46,6 +46,7 @@ fn main() -> NodeResult {
         smooth_m: f64_or(&y, "smooth_m", d.smooth_m),
         max: f64_or(&y, "max", d.max),
         min_coverage: f64_or(&y, "min_coverage", d.min_coverage),
+        fill_m: f64_or(&y, "fill_m", d.fill_m),
     };
     r2r::log_info!(&logger, "ilc: {path} {length:.2} m, gain {} lead {} m smooth {} m max {} 1/m", p.gain, p.lead_m, p.smooth_m, p.max);
     let ilc = Rc::new(RefCell::new(Ilc::new(length, p)));
