@@ -10,10 +10,11 @@
     # feed-forward curvature preview [s]. Steering = ~50 ms delay + ~280 ms first-order lag
     # (rec_1121_1943); sim on map_1121_1425: 0.08 -> 25 cm max error at the hairpin exit, 0.2 -> 12 cm,
     # 0.3 -> 10 cm but closer to walls, 0.4 overshoots. Feedback gains stay on tau.
-    ff_preview: 0.10          # 2026-12-08: 0.04 s delay + 0.06 s servo lag (bag_1796695975, ff_1, RC drive); was 0.06
+    ff_preview: 0.13          # 2026-12-08 measured chain: ff -> drive gate -> arbiter 0.03 s (bag_1796701107) + servo 0.04 s delay + 0.06 s lag; was 0.10 (servo only), 0.06
                               # 2026-11-28 measured steering timing (laptop/ctrl_id): servo cmd -> yaw rate = 0.04 s delay + 0.02 s lag.
                               # Was 0.15 (11-27 2142: 0.2 turned in 13 cm early, 0.15 still 8.6 cm early)
-    slip_per_ay: 0.0127       # [rad per m/s^2] body slip compensation in the heading error (rec_1127_2130: course-heading = -0.0127*a_y); 0 = off
+    slip_per_ay: 0.021        # [rad per m/s^2] body slip: course - heading = -slip_per_ay * a_y. 2026-12-08 bag_1796695975 / bag_1796699646 (pose on the 12-08 curves): 0.0206 / 0.0210; was 0.0127 (rec_1127_2130, old car); 0 = off
+    slip_ff: 1.0              # 2026-12-08: feedforward of the CHANGE of the slip angle along the path (ff_core.py); 0 = off. Sim: p95 16 -> 6 cm, the s 17-22 entry 17 -> 6 cm
     zeta: 0.9                 # feedback damping
     l_min: 1.0                # [m] feedback bandwidth limit omega <= v / l_min
     g0: 1.0                   # with g_table: multiplier on the table (start 1.0); without: the gain itself (was 1.2)
@@ -32,7 +33,7 @@
     g_table_g: [0.80, 0.74, 0.67, 0.65, 0.62, 0.57, 0.47]
     g_right: 0.83             # 2026-12-08 measured: right 0.86 / left 0.71 servo per rad at one VESC gain -0.72
                               # 2026-11-30 servo re-centred (0.06 / 0.463 / 0.89, travel 0.403 / 0.427): asymmetry fixed in hardware. Was 0.82
-    learn_delay: 0.10         # 2026-12-08 0.04 + 0.06 lag. [s] steering command -> yaw rate delay used by the g learner (2026-11-28: 0.04 + 0.02 lag; was 0.14, old car)
+    learn_delay: 0.13         # 2026-12-08 0.03 pipeline + 0.04 + 0.06 lag (same chain as ff_preview). [s] steering command -> yaw rate delay used by the g learner (2026-11-28: 0.04 + 0.02 lag; was 0.14, old car)
     g_min: 0.6
     g_max: 1.8
     # 2026-12-08 at gain -0.72: left 0.45 -> servo 0.139 (0.44 rad, before the end saturates), right 0.55 -> servo 0.859
