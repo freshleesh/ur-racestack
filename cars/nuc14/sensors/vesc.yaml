@@ -12,12 +12,15 @@
   ros__parameters:
     speed_to_erpm_gain: 4675.0
     speed_to_erpm_offset: 0.0
-    steering_angle_to_servo_gain: -1.0       # not re-measured after the 2026-11-30 servo horn change
+    # 2026-12-08 measured (servo held by script, car pushed by hand through half circles, rear-axle diameter):
+    # left -0.71, right -0.86 servo/rad (right turns ~17 % weaker per servo unit: ff g_right 0.83); left end saturates
+    # from servo 0.17 (0.42 rad) to 0.06 (0.475 rad); right 0.89 = 0.483 rad. Was -1.0 (unmeasured).
+    steering_angle_to_servo_gain: -0.72
     steering_angle_to_servo_offset: 0.463
 /vesc/vesc_to_odom_node:
   ros__parameters:
     speed_to_erpm_gain: 4675.0
     speed_to_erpm_offset: 0.0
-    steering_angle_to_servo_gain: -1.0
+    steering_angle_to_servo_gain: -0.72
     steering_angle_to_servo_offset: 0.463
-    wheelbase: 0.33
+    wheelbase: 0.325

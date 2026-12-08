@@ -22,11 +22,12 @@ RACELINE = os.path.join(REPO, 'maps', 'map_1127_1959', 'raceline', 'raceline.csv
 CFG_YAML = os.path.join(REPO, 'ros', 'unicorn_control', 'config', 'ff_controller.yaml')
 # servo since the 2026-11-30 re-centring (cars/nuc14/sensors/vesc.yaml offset 0.463, gain -1; ends 0.06 / 0.89):
 # travel 0.403 left / 0.427 right. Before: 0.285, 0.01 .. 0.70 (SERVO_OLD, with c_right 0.778 for the validation below).
-SERVO_OFF, SERVO_GAIN, SERVO_MIN, SERVO_MAX = 0.463, -1.0, 0.06, 0.89
+# 2026-12-08: gain -0.72 (measured left -0.71, right -0.86 -> c_right 0.83)
+SERVO_OFF, SERVO_GAIN, SERVO_MIN, SERVO_MAX = 0.463, -0.72, 0.06, 0.89
 SERVO_OLD = (0.285, -1.0, 0.01, 0.70)
 
 # c_right 0.778 before the 11-30 servo re-centring (g_right 1.0 now)
-CAR = dict(L=0.33, T_steer=0.03, tau_steer=0.02, c_right=1.0, D=0.0065, a_max=6.2, D_r=0.026,
+CAR = dict(L=0.325, T_steer=0.04, tau_steer=0.06, c_right=0.83, D=0.0065, a_max=6.2, D_r=0.026,
            T_v=0.06, tau_v=0.20, a_acc_max=6.0, a_dec_max=4.0,
            wheel_spin=0.021, wheel_lock=0.005, pose_sd=0.01, yaw_sd=math.radians(0.2), gyro_sd=0.02)
 

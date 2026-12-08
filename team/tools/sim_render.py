@@ -33,9 +33,9 @@ ox, oy = (float(v) for v in Y_['origin'].strip('[]').split(',')[:2]); res = floa
 
 
 def body(c):
-    cx, cy = c[0] + 0.15 * math.cos(c[2]), c[1] + 0.15 * math.sin(c[2])
+    cx, cy = c[0] + 0.1475 * math.cos(c[2]), c[1] + 0.1475 * math.sin(c[2])   # body -0.125..0.42 m from the rear axle
     co, si = math.cos(c[2]), math.sin(c[2])
-    return np.array([(cx + co * u - si * v, cy + si * u + co * v) for u, v in [(0.25, 0.15), (-0.25, 0.15), (-0.25, -0.15), (0.25, -0.15), (0.25, 0.15)]])
+    return np.array([(cx + co * u - si * v, cy + si * u + co * v) for u, v in [(0.2725, 0.143), (-0.2725, 0.143), (-0.2725, -0.143), (0.2725, -0.143), (0.2725, 0.143)]])
 
 
 fig, ax = plt.subplots(figsize=(7.5, 7.5))

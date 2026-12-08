@@ -19,7 +19,10 @@ SERVO_OFFSET, SERVO_GAIN = 0.285, -1.0   # bags up to 2026-11-28
 
 def servo_offset(bag):
     # servo horn re-seated 2026-11-30 ~15:00: centre 0.463 (range 0.06..0.89), gain still -1.0 (not re-measured)
-    return 0.463 if bag >= 'rec_1130_1500' else SERVO_OFFSET
+    # bag_<unix time> (ur-pit recorder) and ff runs from 12-07 are all after the re-seat
+    if bag.startswith('rec_'):
+        return 0.463 if bag >= 'rec_1130_1500' else SERVO_OFFSET
+    return 0.463
 
 
 def _servo(bag):
