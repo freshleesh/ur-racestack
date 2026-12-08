@@ -27,3 +27,17 @@ old sideways mount, so the mapper ran with LOCEST_IMU_RPY=0,0,0.
                   raceline/global_waypoints.json (iqp) is written from raceline.csv (tools/raceline/wpnts_from_csv.py,
                   called by speed_profile.py and to_racestack_map.py): ff reads the csv, the A* planner the json, same
                   line and speed. gb_optimizer's own profile stays in raceline_gb.csv.
+
+## 2026-12-08: locest/curves.npz redone on today's track (old one kept as locest/curves_1207.npz)
+The centre island had moved 10-15 cm since 12-07 (as on the 1123 track, see the island notes): with the old curves the
+simple localizer bent its heading to fit them (heading minus gyro repeated per place, lap-to-lap corr 0.91, up to 1.4 deg)
+and the two-stage submap could not fit at all (p90 29 cm, max 52 cm). New curves:
+- mapper n1208s on bag_1796698616 (ff 0.3x, 2 laps, < 2 m/s; current TF, no LOCEST_IMU_RPY), frame rigidly fitted to the
+  simple pose on the old map (`--ref`), wheel scale 1.006 (speed_to_erpm_gain 4675 right).
+- the old curves refit to those scans: curvemap/refine.py --band 0.35 --min-hits 10 --iters 4, deloop.py; the island
+  tip (12.6-13.1, -1.0..-0.24, a curled barrier end) drawn by hand along the hits.
+- Replay, scan residual p90 / max: simple 1.0-2.0 / 1.5-4.0 cm, two-stage (7 m) 2.4-2.6 / 3.9-4.6 cm on bag_1796695975,
+  bag_1796698616, bag_1796699646; on yesterday's ff2 two-stage 3.1 / 5.2 cm (simple 7.8 cm: the island has moved).
+  Heading minus gyro (high-passed) rms on bag_1796699646: old simple 1.09, new simple 0.43, new two-stage 0.20 deg.
+- grid/, raceline/ and locest/map.npz unchanged. The raceline keeps >= 0.30 m to the new curves (walls 0-0.24 m
+  farther than before).
