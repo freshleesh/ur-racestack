@@ -2069,6 +2069,7 @@ dependencies = [
  "mcap",
  "memmap2",
  "serde_json",
+ "unicorn-obsmap",
 ]
 
 [[package]]
