@@ -6,7 +6,10 @@
      vesc_imu: rotation measured, position not. -->
 <launch>
   <!-- 2026-12-07 sensors remounted: IMU flat (z up, car forward = IMU -x), GL-5 and IMU values from the user. -->
-  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_laser" args="--x 0.270 --y 0.0 --z 0.087 --yaw 0.0 --frame-id base_link --child-frame-id laser"/>
+  <!-- laser yaw -0.45 deg (2026-12-08): on straights the course ran +0.18 / +0.42 / +0.66 deg left of the localized heading
+       (3 runs on map_1207_1629); replays with the laser yaw +-0.5 deg moved that offset by exactly the same amount, so the
+       heading was off by the laser yaw (or a rear toe crab, not separable; either way a fixed angle). The maps need no change. -->
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_laser" args="--x 0.270 --y 0.0 --z 0.087 --yaw -0.00785 --frame-id base_link --child-frame-id laser"/>
   <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_imu" args="--x 0.270 --y 0.0 --z 0.050 --roll 0.0 --pitch 0.0 --yaw 3.14159265 --frame-id base_link --child-frame-id imu_link"/>
   <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_vesc_imu" args="--roll 0.0166 --pitch -0.0143 --yaw 1.5748 --frame-id base_link --child-frame-id vesc_imu"/>
 </launch>

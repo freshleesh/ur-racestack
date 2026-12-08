@@ -16,7 +16,7 @@
     slip_per_ay: 0.021        # [rad per m/s^2] body slip: course - heading = -slip_per_ay * a_y. 2026-12-08 bag_1796695975 / bag_1796699646 (pose on the 12-08 curves): 0.0206 / 0.0210; was 0.0127 (rec_1127_2130, old car); 0 = off
     slip_ff: 1.0              # 2026-12-08: feedforward of the CHANGE of the slip angle along the path (ff_core.py); 0 = off. Sim: p95 16 -> 6 cm, the s 17-22 entry 17 -> 6 cm
     slip_right: 0.005         # [rad per m/s^2] right turns (a_y < 0) slip much less: 3 runs -0.003 / 0.005 / 0.014 vs left 0.021-0.027 (2026-12-08); < 0 = as slip_per_ay
-    slip_offset: 0.007        # [rad] course - heading on a straight, +0.2..+0.7 deg (laser yaw or rear toe). Sim: S-bend p95 8.0 -> 3.9 cm
+    slip_offset: 0.0          # [rad] course - heading on a straight. 0: the +0.45 deg is in the laser TF yaw since 2026-12-08 (cars/nuc14/sensors/tf.launch.xml); was 0.007
     zeta: 0.9                 # feedback damping
     l_min: 1.0                # [m] feedback bandwidth limit omega <= v / l_min
     g0: 1.0                   # with g_table: multiplier on the table (start 1.0); without: the gain itself (was 1.2)
