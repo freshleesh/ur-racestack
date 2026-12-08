@@ -28,7 +28,7 @@ from locest.data import load
 from locest.field import DistanceField
 
 L = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BBW = float(os.environ.get('MAPPER_BB_W', '50'))   # prior weight on the residual gyro bias (1e5 = keep the given bias)
+BBW = float(os.environ.get('MAPPER_BB_W', '2000'))   # prior on the residual gyro bias: 1/BBW rad/s = 0.03 deg/s (was 50 = 1.1 deg/s: 12-07 map bent, see maps/map_1207_1629/README.md); 1e5 = keep the still-start bias
 
 
 @dataclass
@@ -175,7 +175,7 @@ class Graph:
                 zt = z[2] - (bb * dt if kind == 'odo' else 0.0)       # residual gyro bias [rad/s] on top of the DR one
                 e = np.array([c * dx + s * dy - zs[0], -s * dx + c * dy - zs[1], wrap(X[j, 2] - X[i, 2] - zt)])
                 r.append(Lm @ e)
-            r.append([10.0 * (sc - 1.0), BBW * bb])  # weak priors: wheel scale +-10 %, gyro bias +-0.02 rad/s (MAPPER_BB_W)
+            r.append([10.0 * (sc - 1.0), BBW * bb])  # priors: wheel scale +-10 %, residual gyro bias +-1/BBW rad/s
             return np.concatenate(r)
 
         def jac(v):
