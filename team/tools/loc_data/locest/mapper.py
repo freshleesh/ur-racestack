@@ -28,6 +28,7 @@ from locest.data import load
 from locest.field import DistanceField
 
 L = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BBW = float(os.environ.get('MAPPER_BB_W', '50'))   # prior weight on the residual gyro bias (1e5 = keep the given bias)
 
 
 @dataclass
@@ -174,7 +175,7 @@ class Graph:
                 zt = z[2] - (bb * dt if kind == 'odo' else 0.0)       # residual gyro bias [rad/s] on top of the DR one
                 e = np.array([c * dx + s * dy - zs[0], -s * dx + c * dy - zs[1], wrap(X[j, 2] - X[i, 2] - zt)])
                 r.append(Lm @ e)
-            r.append([10.0 * (sc - 1.0), 50.0 * bb])  # weak priors: wheel scale +-10 %, gyro bias +-0.02 rad/s
+            r.append([10.0 * (sc - 1.0), BBW * bb])  # weak priors: wheel scale +-10 %, gyro bias +-0.02 rad/s (MAPPER_BB_W)
             return np.concatenate(r)
 
         def jac(v):
@@ -196,7 +197,7 @@ class Graph:
                         if Jr[a, b] != 0:
                             rows.append(ro + a); cols.append(cidx[b]); vals.append(Jr[a, b])
                 ro += 3
-            rows += [ro, ro + 1]; cols += [3 * N, 3 * N + 1]; vals += [10.0, 50.0]
+            rows += [ro, ro + 1]; cols += [3 * N, 3 * N + 1]; vals += [10.0, BBW]
             return coo_matrix((vals, (rows, cols)), shape=(ro + 2, 3 * N + 2)).tocsr()
 
         v0 = np.r_[np.array(nodes).ravel(), s0, b0]
@@ -211,6 +212,8 @@ def build(bag, p, t_range=None, anchor=None, log=print):
     still = (imu[:, 0] >= t0) & (imu[:, 0] < t0 + p.bias_init_s)
     vs = np.interp(imu[still, 0], odom[:, 0], odom[:, 1])
     bias = float(np.median(imu[still, 1])) if still.any() and np.all(np.abs(vs) < 0.05) else 0.0
+    if os.environ.get('MAPPER_BIAS'):            # [deg/s] gyro bias given instead of the still-start median (debug)
+        bias = math.radians(float(os.environ['MAPPER_BIAS']))
     dr = DR(imu, odom, t0 - 0.2, t1 + 0.2, bias)
     A0 = np.zeros(3) if anchor is None else np.asarray(anchor, float)
     # keyframes on the dead reckoning

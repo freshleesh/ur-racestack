@@ -32,8 +32,14 @@ old sideways mount, so the mapper ran with LOCEST_IMU_RPY=0,0,0.
 The 12-07 map was distorted from the start; the track had not changed. Maps built (locest.mapper, aligned to the car's
 pose) from yesterday's driving bags ff_1 and bag_1796634346 (12-07 17:50-18:10) lie 4-6 cm (median) from the new curves
 and 9-10 cm from the old ones; only the mapping bag mapping_control_test_1207_1629 gives the old shape (outer walls med
-7.8 / p90 23 cm off as well, so not a moved island). Re-mapping that bag with the laser yaw of the remount (0 instead of
-the bag's stale 0.86 deg, LOCEST_LASER_YAW) did not change it; the cause inside that bag is not known. With the old curves
+7.8 / p90 23 cm off as well, so not a moved island). Cause (confirmed 12-08): the mapper's gyro-bias variable. The still
+start gave -0.207 deg/s; the graph moved it to -0.180 (its prior is +-1.1 deg/s, the solver stops after 50 evaluations).
+At 0.68 m/s a lap took 52 s, so 0.027 deg/s is 1.4 deg of heading per lap, the same every lap, which the loop closures
+cannot remove: the upper corridor came out 15-20 cm off. Same bag with the bias held at -0.207 (MAPPER_BIAS=-0.207
+MAPPER_BB_W=1e5): trajectory vs a localization on the new curves 13.1 -> 5.4 cm median (lat p95 22 -> 6 cm), graph cost
+237 -> 69, map 8.6 -> 4.6 cm from the new curves. Not the laser yaw (0.86 -> 0 changed nothing). A few barriers did move
+~10 cm between 12-07 16:29 and 12-08 (island's lower lobe, bottom-right wall, island tip: same-spot scans compared
+directly); the rest of the track is the same. With the old curves
 the simple localizer bent its heading to fit them (heading minus gyro repeated per place, lap-to-lap corr 0.91, up to
 1.4 deg) and the two-stage submap could not fit at all (p90 29 cm, max 52 cm). New curves:
 - mapper n1208s on bag_1796698616 (ff 0.3x, 2 laps, < 2 m/s; current TF, no LOCEST_IMU_RPY), frame rigidly fitted to the
