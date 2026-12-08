@@ -66,3 +66,12 @@ above plus --v-narrow 3.5 -> est lap 9.71 s. Next steps if clean: 4.0 (9.44 s), 
 
 Same day, the user's choice: no narrow cap at all (--narrow-width 0) -> est lap 9.18 s. Watch the narrowest spot
 (s ~30, body gap ~15 cm) on the first laps; 3.5 m/s (9.71 s) is the fallback.
+
+## 2026-12-08 evening: wall grid redrawn from the 12-08 curves
+grid/map_1207_1629.pgm (published as /map; the obstacle map's walls) was still the 12-07 grid of the bent first map:
+walls up to ~0.3 m off. With obstacle_map's wall_margin 0.25 a box 0.54 m from the real wall was 0.27 m from a grid
+wall, so it counted as wall until the car was 1.0 m from it at 4 m/s (bag_1796723451, lidar saw it from 6.4 m), and
+~2700 wall points were static obstacles. New grid: `team/tools/loc_data/curvemap/grid_from_curves.py <map dir> <out.pgm>`
+(between the two curves free, the curves occupied, the rest unknown = wall; same size and origin). Replay of that bag:
+the box confirmed 3.7 m ahead, 65 static points at the end (the real boxes). Old grid kept as grid/map_1207_1629_1207.pgm;
+the top-level map_1207_1629.pgm is the new one too. The hand edits of the old grid are not needed (curves only).

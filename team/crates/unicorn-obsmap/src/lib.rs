@@ -57,7 +57,8 @@ pub struct Params {
     /// ahead, and a removed obstacle stayed in the plan until the car was within 6 m (the user's finding). The cone
     /// stays tight that far: 0.3 deg of heading error is 5 cm at 10 m and is part of the cone; the beams are 3 cm apart.
     pub clear_range: f64,
-    /// A point closer than this [m] to an occupied cell of the map is a wall.
+    /// A point closer than this [m] to an occupied cell of the map is a wall. 0.25 m is right only with walls that
+    /// match the track (2026-12-08: the 12-07 grid was off by up to 0.3 m and hid a box on the line until 1.0 m).
     pub wall_margin: f64,
     /// Beams running along an obstacle's surface within this angle [rad] do not clear it (0 = off, the default: in
     /// simulation it kept a removed box in view and the side of a passing car, and did nothing on the bags).

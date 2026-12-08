@@ -44,6 +44,7 @@ fn main() {
     // pass 1: poses and the map
     let mut od: Vec<(f64, [f64; 4])> = vec![];
     let mut walls: Option<WallField> = None;
+    let mut map_geom: Option<(usize, usize, f64, f64, f64)> = None;
     bag::for_each(Path::new(&a[0]), &["/car_state/odom", "/map"], |tp, _t, m| {
         let Some(mut c) = Cdr::new(m) else { return };
         if tp == "/map" {
@@ -57,6 +58,7 @@ fn main() {
                 let d = c.bytes()?;
                 let data: Vec<i8> = d.iter().map(|&b| b as i8).collect();
                 println!("/map {w} x {h} at {res} m, origin {:.2} {:.2}", o[0], o[1]);
+                map_geom = Some((w as usize, h as usize, res, o[0], o[1]));
                 let mut occ = vec![];
                 for j in 0..h as usize {
                     for i in 0..w as usize {
@@ -89,6 +91,24 @@ fn main() {
     })
     .unwrap();
     od.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // OBS_MAP=<pgm>: walls from that image instead (same size and origin as the bag's /map)
+    if let (Ok(pgm), Some(old)) = (std::env::var("OBS_MAP"), map_geom) {
+        let b = std::fs::read(&pgm).unwrap();
+        let (w, h, res, ox, oy) = old;
+        let px_data = &b[b.len() - w * h..];
+        // pgm rows top (max y) first; OccupancyGrid rows bottom first; 0 = occupied, 205 unknown, 254 free
+        let mut data = vec![0i8; w * h];
+        for j in 0..h {
+            for i in 0..w {
+                let v = px_data[(h - 1 - j) * w + i];
+                data[j * w + i] = if v == 205 { -1 } else if v < 128 { 100 } else { 0 };
+            }
+        }
+        let mut f = WallField::new(w, h, res, ox, oy, &data);
+        f.set_track(&line);
+        walls = Some(f);
+        println!("walls from {pgm}");
+    }
     let walls = walls.expect("no /map in the bag");
     for (dx, dy) in [(0.0, 0.0), (0.05, 0.0), (-0.05, 0.0), (0.0, 0.05), (0.0, -0.05), (0.1, 0.0), (-0.1, 0.0)] {
         println!("probe {:+.2},{:+.2}: wall dist {:.3} m, in track {}", dx, dy, walls.dist(px + dx, py + dy), walls.in_track(px + dx, py + dy));
@@ -150,6 +170,13 @@ fn main() {
     .unwrap();
     for (t, n, nw) in &stats {
         println!("  t {t:5.1}: {n} static points, {nw} near walls");
+    }
+    if let Ok(path) = std::env::var("OBS_DUMP") {
+        use std::io::Write;
+        let mut f = std::fs::File::create(path).unwrap();
+        for (bx, by) in map.static_points() {
+            writeln!(f, "{bx:.3},{by:.3},{:.3}", walls.dist(bx, by)).ok();
+        }
     }
     let sp = map.static_points();
     let near_wall = sp.iter().filter(|q| walls.dist(q.0, q.1) < 0.35).count();

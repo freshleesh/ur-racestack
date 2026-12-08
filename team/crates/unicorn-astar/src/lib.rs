@@ -7,7 +7,7 @@
 //! Lidar points inside the track are inflated as a teardrop in the Frenet frame: symmetric across the raceline, a round
 //! head at the point and tails along `s` that narrow to nothing (`tail_in` towards the car, `tail_out` past the point,
 //! both growing with speed), so the path leaves and rejoins the raceline gradually, like a raceline around the
-//! obstacle (2026-12-04, the user's idea). Only a hard core of the car's half width + `obstacle_margin` (0.02 m) is
+//! obstacle (2026-12-04, the user's idea). Only a hard core of the car's half width + `obstacle_margin` (0.08 m since 2026-12-08) is
 //! blocked; around it a Gaussian soft cost keeps the path ~13 cm (body) away where there is room and lets it squeeze
 //! through a gap that is only a little wider than the car (the user's idea too). Wall points are inflated as circles
 //! with a weaker soft cost, and the raceline's track width bounds the band. The goal is any cell of the last column.
@@ -39,6 +39,10 @@ pub struct Params {
     /// there); around it a soft Gaussian cost (`w_soft`, `soft_sigma`) keeps the path away where there is room and
     /// lets it squeeze through where there is not (2026-12-04, the user's idea: the 0.08 m hard margin left the car
     /// 6-13 cm from a box, and a gap narrower than the margin blocked).
+    /// 0.02 -> 0.08 (2026-12-08, bag_1796723451): plans passed boxes at 4-13 cm and the body came 3-8 cm closer
+    /// still (the path is base_link's, the rear axle; the front bumper 0.42 m ahead cuts inside a bend by about
+    /// 0.42^2 * kappa / 2, ~9 cm at 1 1/m, plus tracking error): two passes touched. `margin_steps` still lets a
+    /// narrow gap through at half and then no margin.
     pub half_width: f64,
     pub obstacle_margin: f64,
     /// Teardrop tails of the inflation along `s` [m]: towards the car (approach) and past the point (exit).
@@ -148,7 +152,7 @@ impl Default for Params {
             horizon_max: 12.0,
             horizon_time: 1.0,
             half_width: 0.15,
-            obstacle_margin: 0.02,
+            obstacle_margin: 0.08,
             tail_in: 0.6,
             tail_out: 0.3,
             tail_time_in: 0.4,
@@ -186,7 +190,7 @@ impl Default for Params {
             kappa_span: 3,
             kappa_max: 3.0,
             front: 0.45,
-            margin_steps: vec![1.0, 0.0],
+            margin_steps: vec![1.0, 0.5, 0.0],
         }
     }
 }
@@ -1262,7 +1266,8 @@ mod tests {
             k
         };
         let (slow, fast) = (worst(1.5), worst(4.0));
-        assert!(fast < 0.75 * slow && fast * 16.0 < 3.0, "extra curvature {fast:.2} at 4 m/s vs {slow:.2} at 1.5 m/s");
+        // 0.75 / 3.0 until 2026-12-08; the 0.08 m margin needs a wider swerve (0.20 vs 0.26 1/m, 3.2 m/s^2 extra)
+        assert!(fast < 0.8 * slow && fast * 16.0 < 3.5, "extra curvature {fast:.2} at 4 m/s vs {slow:.2} at 1.5 m/s");
     }
 
     #[test]
@@ -1360,7 +1365,6 @@ mod tests {
         // the soft cost squeezes: a gap wider than the car (hard core) but narrower than car + the soft band is
         // driven through its middle at full margins; one narrower than the car blocks
         let t = circle();
-        let mut pl = Planner::new(Params { tail_in: 0.0, tail_out: 0.0, tail_time_in: 0.0, tail_time_out: 0.0, ..Params::default() });
         let wall = |half_gap: f64| {
             let mut pts = Vec::new();
             for k in 0..14 {
@@ -1370,10 +1374,14 @@ mod tests {
             }
             pts
         };
-        let plan = pl.plan(&t, 0.0, 0.0, 3.0, &wall(0.22));
-        assert!(plan.blocked_at.is_none() && plan.margin_scale == 1.0, "{:?} {}", plan.blocked_at, plan.margin_scale);
-        let at_gap = plan.wpnts.iter().find(|w| (w.s_m - 2.0).abs() < 0.051).unwrap();
-        assert!(at_gap.d_m.abs() < 0.03, "through the middle: d {}", at_gap.d_m);
+        // 0.28: wider than the car's hard core at full margin (0.15 + 0.08); 0.22: only at half margin
+        for (half_gap, scale) in [(0.28, 1.0), (0.22, 0.5)] {
+            let mut pl = Planner::new(Params { tail_in: 0.0, tail_out: 0.0, tail_time_in: 0.0, tail_time_out: 0.0, ..Params::default() });
+            let plan = pl.plan(&t, 0.0, 0.0, 3.0, &wall(half_gap));
+            assert!(plan.blocked_at.is_none() && plan.margin_scale == scale, "{half_gap}: {:?} {}", plan.blocked_at, plan.margin_scale);
+            let at_gap = plan.wpnts.iter().find(|w| (w.s_m - 2.0).abs() < 0.051).unwrap();
+            assert!(at_gap.d_m.abs() < 0.03, "{half_gap}: through the middle: d {}", at_gap.d_m);
+        }
         let mut pl = Planner::new(Params { tail_in: 0.0, tail_out: 0.0, tail_time_in: 0.0, tail_time_out: 0.0, ..Params::default() });
         assert!(pl.plan(&t, 0.0, 0.0, 3.0, &wall(0.12)).blocked_at.is_some(), "a gap narrower than the car must block");
     }
