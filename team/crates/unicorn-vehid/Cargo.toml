@@ -6,6 +6,15 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-mcap = "0.26"
-memmap2 = "0.9"
-serde_json.workspace = true
+mcap = { version = "0.26", optional = true }
+memmap2 = { version = "0.9", optional = true }
+serde_json = { workspace = true, optional = true }
+
+[features]
+# reading bags (the vehid tool); the online node (ros/vehicle_id) builds without it
+default = ["bag"]
+bag = ["dep:mcap", "dep:memmap2", "dep:serde_json"]
+
+[[bin]]
+name = "vehid"
+required-features = ["bag"]

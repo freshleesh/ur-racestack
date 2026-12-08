@@ -1251,6 +1251,7 @@ dependencies = [
  "unicorn-slam",
  "unicorn-state-machine",
  "unicorn-tools",
+ "unicorn-vehid",
  "unicorn-virtual",
  "unicorn-zoo",
  "ur-control-board",
@@ -1367,6 +1368,10 @@ dependencies = [
  "thiserror 2.0.21",
  "unicorn-core",
 ]
+
+[[package]]
+name = "unicorn-vehid"
+version = "0.1.0"
 
 [[package]]
 name = "unicorn-virtual"

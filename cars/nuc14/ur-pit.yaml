@@ -238,6 +238,15 @@ modules:
     layer: tools
     description: racestack messages -> standard topics (raceline, state, paths, obstacles, laps), when the racing stack runs.
     launch: ["${ur_pit_bin}/ur_pit_adapter"]
+  - id: vehid
+    name: Vehicle model (UNICORN)
+    layer: tools
+    description: "Measures the car while it drives (60 s window, every 5 s): body slip left / right / offset, steering gain per speed and right/left, steering delay, achieved accelerations -> /vehid/estimate (JSON). Writes nothing to the controller: compare with ff_controller.yaml. Slip is only as good as the localization."
+    nodes: [vehicle_id]
+    launch: [ros2, run, unicorn_nodes, vehicle_id]
+    requires: [/car_state/odom, /imu/data]
+    provides:
+      - {topic: /vehid/estimate, type: std_msgs/msg/String}
 
 tunable_params:
   # Live in the nodes (parameter events). Speed limit may change while driving; controller gains only when stopped.

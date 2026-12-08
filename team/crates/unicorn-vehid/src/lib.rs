@@ -12,7 +12,21 @@
 //!
 //! The estimators keep sums (least squares) or samples, so the same types can run online with a forgetting factor.
 
+#[cfg(feature = "bag")]
 pub mod bag;
+
+#[derive(Default, Debug, Clone)]
+pub struct Series {
+    /// /car_state/odom: t, x, y, yaw, twist vx
+    pub odom: Vec<[f64; 5]>,
+    /// /imu/data: t, yaw rate about base z [rad/s]
+    pub imu: Vec<[f64; 2]>,
+    /// /vesc/odom: t, wheel speed [m/s]
+    pub wheel: Vec<[f64; 2]>,
+    /// /ff/debug: t, e, e_psi, kappa_ff, kappa_cmd, delta, v_cmd, g, s, v, yaw_rate
+    pub ff: Vec<[f64; 11]>,
+}
+
 
 pub const L_WHEELBASE: f64 = 0.325;
 
@@ -222,7 +236,7 @@ pub struct Report {
 const DT: f64 = 0.01;
 
 /// The time grid of the run: from 2 s after the first pose to 1 s before the last.
-fn grid(s: &bag::Series) -> Vec<f64> {
+fn grid(s: &Series) -> Vec<f64> {
     if s.odom.len() < 10 {
         return vec![];
     }
@@ -241,7 +255,7 @@ pub struct Kin {
     pub wheel: Vec<f64>,
 }
 
-pub fn kinematics(s: &bag::Series) -> Kin {
+pub fn kinematics(s: &Series) -> Kin {
     let t = grid(s);
     let ot: Vec<f64> = s.odom.iter().map(|o| o[0]).collect();
     let col = |k: usize| -> Vec<f64> { s.odom.iter().map(|o| o[k]).collect() };
@@ -290,7 +304,7 @@ fn delay_rms(t: &[f64], v: &[f64], delta: &[f64], r: &[f64], d: f64, lag: f64) -
     ((syy - 2.0 * g * sxy + g * g * sxx) / n).max(0.0).sqrt()
 }
 
-pub fn analyse(s: &bag::Series) -> Report {
+pub fn analyse(s: &Series) -> Report {
     let mut rep = Report::default();
     let k = kinematics(s);
     rep.seconds = k.t.len() as f64 * DT;

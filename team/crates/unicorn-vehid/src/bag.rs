@@ -69,17 +69,7 @@ impl<'a> Cdr<'a> {
     }
 }
 
-#[derive(Default, Debug, Clone)]
-pub struct Series {
-    /// /car_state/odom: t, x, y, yaw, twist vx
-    pub odom: Vec<[f64; 5]>,
-    /// /imu/data: t, yaw rate about base z [rad/s]
-    pub imu: Vec<[f64; 2]>,
-    /// /vesc/odom: t, wheel speed [m/s]
-    pub wheel: Vec<[f64; 2]>,
-    /// /ff/debug: t, e, e_psi, kappa_ff, kappa_cmd, delta, v_cmd, g, s, v, yaw_rate
-    pub ff: Vec<[f64; 11]>,
-}
+pub use crate::Series;
 
 fn odom(m: &[u8]) -> Option<[f64; 5]> {
     let mut c = Cdr::new(m)?;
