@@ -1,0 +1,11 @@
+[package]
+name = "unicorn-vehid"
+description = "UNICORN Racing: vehicle model from driving data (steering gain, body slip left/right, slip offset, steering delay, achieved accelerations); offline on bags now, the same estimators online later"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+mcap = "0.26"
+memmap2 = "0.9"
+serde_json.workspace = true
