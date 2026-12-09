@@ -85,6 +85,8 @@ fn main() -> NodeResult {
     let params = Params {
         cell: f64_or(&y, "cell", d.cell),
         confirm_frames: i64_or(&y, "confirm_frames", i64::from(d.confirm_frames)).max(1) as u32,
+        confirm_radius: f64_or(&y, "confirm_radius", d.confirm_radius),
+        confirm_window: i64_or(&y, "confirm_window", i64::from(d.confirm_window)).clamp(1, 64) as u32,
         clear_frames: i64_or(&y, "clear_frames", i64::from(d.clear_frames)).max(1) as u32,
         pending_frames: i64_or(&y, "pending_frames", d.pending_frames as i64).max(1) as u64,
         dyn_keep: f64_or(&y, "dyn_keep", d.dyn_keep),

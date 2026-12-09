@@ -27,6 +27,8 @@ fn main() {
             "clear_frames" => p.clear_frames = f as u32,
             "pending_frames" => p.pending_frames = f as u64,
             "wall_margin" => p.wall_margin = f,
+            "confirm_radius" => p.confirm_radius = f,
+            "confirm_window" => p.confirm_window = f as u32,
             "t0" => w0 = f,
             "t1" => w1 = f,
             _ => panic!("unknown key {k}"),
@@ -141,6 +143,24 @@ fn main() {
         let [x, y, yaw, v] = pose(t);
         let laser = (x + 0.27 * yaw.cos(), y + 0.27 * yaw.sin(), yaw - 0.00785);
         let scan = Scan { t, laser, angle_min: amin, angle_inc: ainc, ranges: &ranges, range_min: rmin.max(0.05), range_max: rmax.min(10.0), speed: v, scan_time: st };
+        if std::env::var("OBS_BEAMS").is_ok() && t - t_start >= w0 && t - t_start <= w1 {
+            for (k, &r) in ranges.iter().enumerate() {
+                let r = f64::from(r);
+                if !r.is_finite() {
+                    continue;
+                }
+                let a = laser.2 + amin + k as f64 * ainc;
+                let (bx, by) = (laser.0 + r * a.cos(), laser.1 + r * a.sin());
+                if (bx - px).hypot(by - py) < 0.2 {
+                    println!(
+                        "   beam {k} r {r:.2} -> ({bx:.2},{by:.2}) wall dist {:.2} in track {} range ok {}",
+                        walls.dist(bx, by),
+                        walls.in_track(bx, by),
+                        r > rmin.max(0.05) && r < rmax.min(10.0)
+                    );
+                }
+            }
+        }
         map.update(&scan, Some(&walls));
         let rel_t = t - t_start;
         if (rel_t * 40.0).round() as i64 % 400 == 0 {

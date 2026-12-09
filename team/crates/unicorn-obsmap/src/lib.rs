@@ -4,8 +4,10 @@
 //! frame. The grid is only an index: each cell keeps the real point (the last one that hit it), so the output has the
 //! lidar's precision, not the cell's.
 //!
-//! - **Seen**: a cell counts as occupied once it was hit in `confirm_frames` scans (one rule against noise). A cell
-//!   that never gets there is dropped after `pending_frames` scans without a hit.
+//! - **Seen**: a cell counts as occupied once it was hit in `confirm_frames` scans (one rule against noise), counting
+//!   the scans that hit it or a cell within `confirm_radius` in the last `confirm_window` scans (2026-12-08: at 4.5
+//!   m/s a box 7-8 m ahead was hit in most scans, but the hits wandered between neighbouring 5 cm cells and none got 3
+//!   until 2.3 m). A cell that never gets there is dropped after `pending_frames` scans without a hit.
 //! - **Kept**: an occupied cell stays, seen or not (behind the car, out of the field of view, hidden by another
 //!   obstacle), until the lidar sees *through* it: every beam of a cone around it reaches past it, in
 //!   `clear_frames` scans. The cone is as wide as the cell plus the pose error (`pos_sigma`, `yaw_sigma`), so a beam
@@ -26,8 +28,11 @@ use std::collections::{HashMap, VecDeque};
 pub struct Params {
     /// Grid cell [m] (an index only: cells keep their real points).
     pub cell: f64,
-    /// Scans a cell must be hit in to count as occupied.
+    /// Scans a cell must be hit in to count as occupied: distinct scans that hit it or a cell within `confirm_radius`
+    /// [m] (0 = the cell alone, as until 2026-12-08), within the last `confirm_window` scans (at most 64).
     pub confirm_frames: u32,
+    pub confirm_radius: f64,
+    pub confirm_window: u32,
     /// Scans a cell must be seen through in to be removed.
     pub clear_frames: u32,
     /// An unconfirmed cell without a hit for this many scans is dropped (noise).
@@ -70,6 +75,8 @@ impl Default for Params {
         Self {
             cell: 0.05,
             confirm_frames: 3,
+            confirm_radius: 0.10,
+            confirm_window: 16,
             clear_frames: 3,
             pending_frames: 10,
             dyn_keep: 0.2,
@@ -95,6 +102,8 @@ struct Cell {
     x: f64,
     y: f64,
     hits: u32,
+    /// scans that hit it, bit 0 = `last_frame`, bit k = k scans before
+    mask: u64,
     last_frame: u64,
     last_t: f64,
     miss: u32,
@@ -137,11 +146,13 @@ pub struct ObstacleMap {
     t: f64,
     /// Static cells seen through lately: (time, cell).
     recent: Vec<(f64, (i64, i64))>,
+    /// Cells hit in the current scan (for the neighbourhood confirmation).
+    hit_now: Vec<(i64, i64)>,
 }
 
 impl ObstacleMap {
     pub fn new(p: Params) -> Self {
-        Self { p, cells: HashMap::new(), frame: 0, t: 0.0, recent: Vec::new() }
+        Self { p, cells: HashMap::new(), frame: 0, t: 0.0, recent: Vec::new(), hit_now: Vec::new() }
     }
 
     pub fn clear(&mut self) {
@@ -179,6 +190,7 @@ impl ObstacleMap {
                 self.add(x, y);
             }
         }
+        self.confirm_hit_now();
         let (frame, t, p) = (self.frame, self.t, self.p.clone());
         self.cells.retain(|_, c| {
             if c.hits < p.confirm_frames {
@@ -198,14 +210,45 @@ impl ObstacleMap {
         if let Some(c) = self.cells.get_mut(&k) {
             if c.last_frame != frame {
                 c.hits = c.hits.saturating_add(1);
+                let age = frame - c.last_frame;
+                c.mask = if age >= 64 { 1 } else { (c.mask << age) | 1 };
+                self.hit_now.push(k);
             }
             (c.x, c.y, c.last_frame, c.last_t, c.miss) = (x, y, frame, t, 0);
             return;
         }
+        self.hit_now.push(k);
         // next to anything dynamic (confirmed or not: a moving face is rarely hit in 3 scans in one cell, and requiring
         // confirmed neighbours broke the chain, so a driving car turned static again, sim 2026-12-05)
         let dynamic = self.near(k, self.p.dyn_join).any(|c| c.dynamic);
-        self.cells.insert(k, Cell { x, y, hits: 1, last_frame: frame, last_t: t, miss: 0, miss_frame: 0, dynamic });
+        self.cells.insert(k, Cell { x, y, hits: 1, mask: 1, last_frame: frame, last_t: t, miss: 0, miss_frame: 0, dynamic });
+    }
+
+    /// The cells hit in this scan that are not confirmed yet: confirmed when the scans that hit their neighbourhood
+    /// (`confirm_radius`, last `confirm_window` scans) are at least `confirm_frames`.
+    fn confirm_hit_now(&mut self) {
+        let hit = std::mem::take(&mut self.hit_now);
+        if self.p.confirm_radius <= 0.0 {
+            return;
+        }
+        let (frame, need, win) = (self.frame, self.p.confirm_frames, self.p.confirm_window.min(64));
+        let keep = if win >= 64 { u64::MAX } else { (1u64 << win) - 1 };
+        let promote: Vec<(i64, i64)> = hit
+            .into_iter()
+            .filter(|k| self.cells.get(k).is_some_and(|c| c.hits < need))
+            .filter(|k| {
+                let m = self.near(*k, self.p.confirm_radius).fold(0u64, |m, n| {
+                    let age = frame - n.last_frame;
+                    if age >= 64 { m } else { m | (n.mask << age) }
+                });
+                (m & keep).count_ones() >= need
+            })
+            .collect();
+        for k in promote {
+            if let Some(c) = self.cells.get_mut(&k) {
+                c.hits = need;
+            }
+        }
     }
 
     fn near(&self, k: (i64, i64), r: f64) -> impl Iterator<Item = &Cell> {
@@ -706,6 +749,34 @@ mod tests {
             run(&mut m, t + 0.025 * k as f64, &empty);
         }
         assert!(m.dynamic_points().is_empty() && m.static_points().is_empty());
+    }
+
+    #[test]
+    fn hits_wandering_between_neighbouring_cells_confirm_one_scan_does_not() {
+        // a point 4 m ahead that lands in a different 5 cm cell each scan (pose noise and motion at range)
+        let at = |m: &mut ObstacleMap, k: usize, pts: &[(f64, f64)]| {
+            let mut r = vec![FREE; 181];
+            for &(x, y) in pts {
+                let deg = y.atan2(x).to_degrees();
+                r[(deg + 90.0).round() as usize] = x.hypot(y) as f32;
+            }
+            run(m, 0.025 * k as f64, &r);
+        };
+        let mut m = ObstacleMap::new(Params::default());
+        for (k, y) in [0.0, 0.07, 0.0, 0.07].iter().enumerate() {
+            at(&mut m, k, &[(4.0 + 0.06 * (k % 2) as f64, *y)]);
+        }
+        assert!(!m.static_points().is_empty(), "4 scans on one spot, never 3 in one cell");
+        let mut old = ObstacleMap::new(Params { confirm_radius: 0.0, ..Params::default() });
+        for (k, y) in [0.0, 0.07, 0.0, 0.07].iter().enumerate() {
+            at(&mut old, k, &[(4.0 + 0.06 * (k % 2) as f64, *y)]);
+        }
+        assert!(old.static_points().is_empty(), "the per-cell rule does not confirm it");
+        // one scan hitting three neighbouring cells is still one scan
+        let mut one = ObstacleMap::new(Params::default());
+        at(&mut one, 0, &[(2.0, 0.0), (2.0, 0.035), (2.0, 0.07)]);
+        at(&mut one, 1, &[]);
+        assert!(one.static_points().is_empty());
     }
 
     #[test]
