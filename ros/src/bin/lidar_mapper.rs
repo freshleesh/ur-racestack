@@ -1,0 +1,320 @@
+//! UNICORN Racing's 2D mapper, live (team/crates/unicorn-mapper, the Rust port of tools/loc_data/locest/mapper.py,
+//! 2026-12-09): builds a map while the car drives, no localization needed.
+//!
+//! In : `/scan`, `/imu/data_raw` (yaw rate about base z through the static TF base_link -> imu_link), `/vesc/odom`
+//!      (wheel speed), `/tf_static` (laser pose, IMU mount), `/mapper/save` (std_msgs/String: save now; the text is
+//!      the name, empty = a time stamp).
+//! Out: `/mapper/map` (OccupancyGrid at `grid_res`, occupied 100, the rest 0; every `publish_s`), `/mapper/pose`
+//!      (Odometry in the map frame = the start pose), `/mapper/state` (JSON: keyframes, loops, wheel scale, gyro bias,
+//!      backlog, last render ms).
+//! On exit (SIGINT, ur-pit stop) the map is finished (last optimization) and saved to `out_dir`/<name>/: map.npz
+//! (cells, res, nodes, scale; like locest's cache/map_<name>.npz: curvemap/extract.py and the rest of the map
+//! pipeline read it), trajectory.txt (t x y yaw per scan), map.pgm + map.yaml (`grid_res`, occupied black).
+//! The mapping runs in its own thread: sensor callbacks only queue data, so a loop search or an optimization
+//! (up to ~0.3 s on the laptop) never drops IMU or wheel samples.
+//! Parameters: `out_dir`, `grid_res` (0.05), `publish_s` (2.0), `min_range` (0.15; 0.3 on nuc14's 12-07 bag), `mask`
+//! ("lo:hi,..." deg in the laser frame), `bias_deg` (instead of the still start; the car must stand still for the
+//! first second otherwise), and the mapper's `kf_dist`, `kf_yaw`, `loop_dist`, `loop_every`, `max_range`, `res`,
+//! `min_hits`.
+
+use futures::executor::LocalPool;
+use r2r::geometry_msgs::msg::{Pose as PoseMsg, PoseWithCovariance, Twist, TwistWithCovariance};
+use r2r::nav_msgs::msg::{MapMetaData, OccupancyGrid, Odometry};
+use r2r::sensor_msgs::msg::{Imu, LaserScan};
+use r2r::std_msgs::msg::{Header, String as StringMsg};
+use r2r::tf2_msgs::msg::TFMessage;
+use r2r::QosProfile;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use unicorn_mapper::{npz, Mapper, Params, Scan};
+use unicorn_nodes::node_util::{f64_or, i64_or, on_msg, on_timer, str_or};
+use unicorn_nodes::{convert, install_shutdown_handler, latched_qos, params_to_yaml, quat_from_yaw, sensor_qos, shutdown_requested, tf, NodeResult};
+
+enum Msg {
+    /// the laser pose in base_link: the mapping starts (data before it is kept and fed first)
+    Start([f64; 3]),
+    Imu(f64, f64),
+    Odom(f64, f64),
+    Scan(Scan),
+    Save(String),
+    Finish,
+}
+
+/// What the mapping thread hands to the node: the latest grid, pose and state.
+#[derive(Default)]
+struct Out {
+    grid: Option<(f64, f64, f64, usize, usize, Vec<i8>)>, // res, ox, oy, w, h, data
+    pose: Option<(f64, [f64; 3])>,
+    state: String,
+    fresh_grid: bool,
+}
+
+fn grid_of(cells: &[(f64, f64)], res: f64) -> Option<(f64, f64, f64, usize, usize, Vec<i8>)> {
+    if cells.is_empty() {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for &(x, y) in cells {
+        (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+    }
+    let (ox, oy) = (x0 - 1.0, y0 - 1.0);
+    let (w, h) = (((x1 + 1.0 - ox) / res).ceil() as usize, ((y1 + 1.0 - oy) / res).ceil() as usize);
+    let mut d = vec![0i8; w * h];
+    for &(x, y) in cells {
+        let (c, r) = (((x - ox) / res) as usize, ((y - oy) / res) as usize);
+        if c < w && r < h {
+            d[r * w + c] = 100;
+        }
+    }
+    Some((res, ox, oy, w, h, d))
+}
+
+fn save(m: &Mapper, dir: &std::path::Path, grid_res: f64) -> std::io::Result<String> {
+    std::fs::create_dir_all(dir)?;
+    let cells = m.render();
+    let st = m.stats();
+    let nodes: Vec<f64> = m.nodes.iter().flat_map(|x| x.iter().copied()).collect();
+    npz::write(
+        &dir.join("map.npz"),
+        &[
+            npz::Arr { name: "cells", shape: vec![cells.len(), 2], data: cells.iter().flat_map(|c| [c.0, c.1]).collect() },
+            npz::Arr { name: "res", shape: vec![], data: vec![m.p.res] },
+            npz::Arr { name: "nodes", shape: vec![m.nodes.len(), 3], data: nodes },
+            npz::Arr { name: "scale", shape: vec![], data: vec![st.scale] },
+            npz::Arr { name: "align", shape: vec![3], data: vec![0.0, 0.0, 0.0] },
+        ],
+    )?;
+    let traj: String = m.trajectory().iter().map(|(t, x)| format!("{t:.6} {:.4} {:.4} {:.5}\n", x[0], x[1], x[2])).collect();
+    std::fs::write(dir.join("trajectory.txt"), traj)?;
+    if let Some((res, ox, oy, w, h, d)) = grid_of(&cells, grid_res) {
+        // pgm rows top (max y) first: occupied 0 (black), the rest 254 (free)
+        let mut img = format!("P5\n{w} {h}\n255\n").into_bytes();
+        for r in (0..h).rev() {
+            img.extend(d[r * w..(r + 1) * w].iter().map(|&v| if v >= 50 { 0u8 } else { 254u8 }));
+        }
+        std::fs::write(dir.join("map.pgm"), img)?;
+        std::fs::write(
+            dir.join("map.yaml"),
+            format!("image: map.pgm\nresolution: {res}\norigin: [{ox:.4}, {oy:.4}, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n"),
+        )?;
+    }
+    Ok(format!(
+        "saved {}: {} cells, {} keyframes, {} loops, wheel scale {:.4}, gyro bias {:+.3} deg/s",
+        dir.display(),
+        cells.len(),
+        st.keyframes,
+        st.loops,
+        st.scale,
+        st.bias.to_degrees()
+    ))
+}
+
+fn main() -> NodeResult {
+    let ctx = r2r::Context::create()?;
+    let mut node = r2r::Node::create(ctx, "lidar_mapper", "")?;
+    let y = params_to_yaml(&node);
+    let d = Params::default();
+    let mut p = Params {
+        kf_dist: f64_or(&y, "kf_dist", d.kf_dist),
+        kf_yaw: f64_or(&y, "kf_yaw", d.kf_yaw),
+        loop_dist: f64_or(&y, "loop_dist", d.loop_dist),
+        loop_every: i64_or(&y, "loop_every", d.loop_every as i64).max(1) as usize,
+        min_range: f64_or(&y, "min_range", d.min_range),
+        max_range: f64_or(&y, "max_range", d.max_range),
+        res: f64_or(&y, "res", d.res),
+        min_hits: i64_or(&y, "min_hits", i64::from(d.min_hits)).max(1) as u32,
+        ..d
+    };
+    let bias_deg = f64_or(&y, "bias_deg", f64::NAN);
+    if bias_deg.is_finite() {
+        p.bias = Some(bias_deg.to_radians());
+    }
+    p.mask_deg = str_or(&y, "mask", "")
+        .split(',')
+        .filter_map(|s| s.split_once(':'))
+        .filter_map(|(a, b)| Some((a.trim().parse().ok()?, b.trim().parse().ok()?)))
+        .collect();
+    let out_dir = std::path::PathBuf::from(str_or(&y, "out_dir", "/work/unicorn-rs/cars/nuc14/runs/maps"));
+    let grid_res = f64_or(&y, "grid_res", 0.05);
+    let publish_s = f64_or(&y, "publish_s", 2.0).max(0.2);
+    let logger = node.logger().to_owned();
+    r2r::log_info!(&logger, "lidar_mapper: /scan + /imu/data_raw + /vesc/odom -> /mapper/*; saves to {}; {p:?}", out_dir.display());
+
+    // the mapping thread
+    let (tx, rx) = mpsc::channel::<Msg>();
+    let out = Arc::new(Mutex::new(Out::default()));
+    let worker = {
+        let (out, lg, out_dir, p0) = (out.clone(), logger.clone(), out_dir.clone(), p.clone());
+        std::thread::spawn(move || {
+            let mut m: Option<Mapper> = None;
+            let mut early: Vec<Msg> = vec![];
+            let mut last_pub = Instant::now();
+            let stamp_name = || format!("live_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+            let feed = |mm: &mut Mapper, msg: Msg| match msg {
+                Msg::Imu(t, w) => mm.push_imu(t, w),
+                Msg::Odom(t, v) => mm.push_odom(t, v),
+                Msg::Scan(s) => mm.push_scan(s),
+                _ => {}
+            };
+            for msg in rx {
+                match msg {
+                    Msg::Finish => break,
+                    Msg::Start(laser) => {
+                        if m.is_none() {
+                            let mut mm = Mapper::new(Params { laser, ..p0.clone() });
+                            for x in early.drain(..) {
+                                feed(&mut mm, x);
+                            }
+                            r2r::log_info!(&lg, "mapping started, laser at {laser:?}");
+                            m = Some(mm);
+                        }
+                    }
+                    Msg::Save(name) => {
+                        let name = if name.trim().is_empty() { stamp_name() } else { name.trim().to_string() };
+                        match m.as_ref().map(|mm| save(mm, &out_dir.join(&name), grid_res)) {
+                            Some(Ok(s)) => r2r::log_info!(&lg, "{s}"),
+                            Some(Err(e)) => r2r::log_error!(&lg, "save {name}: {e}"),
+                            None => r2r::log_warn!(&lg, "save {name}: not mapping yet"),
+                        }
+                    }
+                    other => match m.as_mut() {
+                        Some(mm) => feed(mm, other),
+                        None => early.push(other),
+                    },
+                }
+                let Some(mm) = m.as_ref() else { continue };
+                if let (Some(pose), Ok(mut o)) = (mm.pose_now(), out.lock()) {
+                    o.pose = Some(pose);
+                }
+                if last_pub.elapsed().as_secs_f64() >= publish_s {
+                    last_pub = Instant::now();
+                    let t0 = Instant::now();
+                    let grid = grid_of(&mm.render(), grid_res);
+                    let ms = t0.elapsed().as_secs_f64() * 1e3;
+                    let st = mm.stats();
+                    if let Ok(mut o) = out.lock() {
+                        o.grid = grid;
+                        o.fresh_grid = true;
+                        o.state = format!(
+                            "{{\"keyframes\":{},\"loops\":{},\"wheel_scale\":{:.4},\"gyro_bias_deg_s\":{:.3},\"optimizations\":{},\"backlog\":{},\"render_ms\":{ms:.0}}}",
+                            st.keyframes,
+                            st.loops,
+                            st.scale,
+                            st.bias.to_degrees(),
+                            st.optimizations,
+                            mm.backlog()
+                        );
+                    }
+                }
+            }
+            // end of mapping: the last optimization, then save
+            if let Some(mut mm) = m {
+                mm.finish();
+                match save(&mm, &out_dir.join(stamp_name()), grid_res) {
+                    Ok(s) => r2r::log_info!(&lg, "{s}"),
+                    Err(e) => r2r::log_error!(&lg, "save on exit: {e}"),
+                }
+            }
+        })
+    };
+
+    let pool = LocalPool::new();
+    let spawner = pool.spawner();
+    // mounts from /tf_static: laser (x, y, yaw) and the IMU's z row (base z in the IMU frame)
+    let mounts: Rc<RefCell<(Option<[f64; 3]>, Option<[f64; 3]>, bool)>> = Rc::new(RefCell::new((None, None, false)));
+    let (mt, txc, lgt) = (mounts.clone(), tx.clone(), logger.clone());
+    on_msg::<TFMessage, _>(&mut node, &spawner, "/tf_static", tf::static_qos(), move |m| {
+        let mut st = mt.borrow_mut();
+        for t in &m.transforms {
+            let q = &t.transform.rotation;
+            if t.header.frame_id == "base_link" && t.child_frame_id == "imu_link" {
+                st.1 = Some([2.0 * (q.x * q.z - q.y * q.w), 2.0 * (q.y * q.z + q.x * q.w), 1.0 - 2.0 * (q.x * q.x + q.y * q.y)]);
+            }
+            if t.header.frame_id == "base_link" && (t.child_frame_id == "laser" || t.child_frame_id == "gl5_laser") {
+                let yaw = (2.0 * (q.w * q.z + q.x * q.y)).atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z));
+                st.0 = Some([t.transform.translation.x, t.transform.translation.y, yaw]);
+            }
+        }
+        if let (Some(l), Some(row), false) = (st.0, st.1, st.2) {
+            st.2 = true;
+            r2r::log_info!(&lgt, "mounts from /tf_static: laser {l:?}, IMU z row {row:?}");
+            txc.send(Msg::Start(l)).ok();
+        }
+    })?;
+    let (mt, txc) = (mounts.clone(), tx.clone());
+    on_msg::<Imu, _>(&mut node, &spawner, &str_or(&y, "imu_topic", "/imu/data_raw"), sensor_qos(), move |m| {
+        let Some(row) = mt.borrow().1 else { return };
+        let w = &m.angular_velocity;
+        txc.send(Msg::Imu(convert::stamp_secs(&m.header.stamp), row[0] * w.x + row[1] * w.y + row[2] * w.z)).ok();
+    })?;
+    let txc = tx.clone();
+    on_msg::<Odometry, _>(&mut node, &spawner, &str_or(&y, "odom_topic", "/vesc/odom"), sensor_qos(), move |m| {
+        txc.send(Msg::Odom(convert::stamp_secs(&m.header.stamp), m.twist.twist.linear.x)).ok();
+    })?;
+    let txc = tx.clone();
+    on_msg::<LaserScan, _>(&mut node, &spawner, &str_or(&y, "scan_topic", "/scan"), sensor_qos(), move |m| {
+        txc.send(Msg::Scan(Scan {
+            t0: convert::stamp_secs(&m.header.stamp),
+            dt_beam: f64::from(m.time_increment),
+            angle_min: f64::from(m.angle_min),
+            angle_inc: f64::from(m.angle_increment),
+            ranges: m.ranges,
+        }))
+        .ok();
+    })?;
+    let txc = tx.clone();
+    on_msg::<StringMsg, _>(&mut node, &spawner, "/mapper/save", QosProfile::default(), move |m| {
+        txc.send(Msg::Save(m.data)).ok();
+    })?;
+    let pub_map = node.create_publisher::<OccupancyGrid>("/mapper/map", latched_qos())?;
+    let pub_pose = node.create_publisher::<Odometry>("/mapper/pose", QosProfile::default())?;
+    let pub_state = node.create_publisher::<StringMsg>("/mapper/state", QosProfile::default())?;
+    let o = out.clone();
+    on_timer(&mut node, &spawner, Duration::from_millis(50), move || {
+        let Ok(mut o) = o.lock() else { return };
+        if let Some((t, x)) = o.pose {
+            let mut pose = PoseMsg::default();
+            pose.position.x = x[0];
+            pose.position.y = x[1];
+            pose.orientation = quat_from_yaw(x[2]);
+            pub_pose
+                .publish(&Odometry {
+                    header: Header { stamp: convert::stamp_of(t), frame_id: "map".into() },
+                    child_frame_id: "base_link".into(),
+                    pose: PoseWithCovariance { pose, ..Default::default() },
+                    twist: TwistWithCovariance { twist: Twist::default(), ..Default::default() },
+                })
+                .ok();
+        }
+        if o.fresh_grid {
+            o.fresh_grid = false;
+            if let Some((res, ox, oy, w, h, data)) = o.grid.clone() {
+                let mut info = MapMetaData { resolution: res as f32, width: w as u32, height: h as u32, ..Default::default() };
+                info.origin.position.x = ox;
+                info.origin.position.y = oy;
+                info.origin.orientation.w = 1.0;
+                let stamp = o.pose.map_or_else(|| convert::stamp_of(0.0), |p| convert::stamp_of(p.0));
+                pub_map.publish(&OccupancyGrid { header: Header { stamp, frame_id: "map".into() }, info, data }).ok();
+            }
+            pub_state.publish(&StringMsg { data: o.state.clone() }).ok();
+        }
+    })?;
+
+    // spin until SIGINT / SIGTERM, then let the mapping thread finish and save before exiting
+    install_shutdown_handler();
+    let mut node = node;
+    let mut pool = pool;
+    while !shutdown_requested() {
+        node.spin_once(Duration::from_millis(5));
+        pool.run_until_stalled();
+    }
+    r2r::log_info!(&logger, "stopping: last optimization and save");
+    tx.send(Msg::Finish).ok();
+    worker.join().ok();
+    drop(pool);
+    drop(node);
+    std::process::exit(0)
+}

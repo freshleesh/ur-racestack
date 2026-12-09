@@ -1215,6 +1215,14 @@ name = "unicorn-ilc"
 version = "0.1.0"
 
 [[package]]
+name = "unicorn-mapper"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "unicorn-slam",
+]
+
+[[package]]
 name = "unicorn-next"
 version = "0.1.0"
 dependencies = [
@@ -1244,6 +1252,7 @@ dependencies = [
  "unicorn-core",
  "unicorn-globalplan",
  "unicorn-ilc",
+ "unicorn-mapper",
  "unicorn-next",
  "unicorn-obsmap",
  "unicorn-overtake",
@@ -1377,6 +1386,9 @@ dependencies = [
 [[package]]
 name = "unicorn-vehid"
 version = "0.1.0"
+dependencies = [
+ "unicorn-obsmap",
+]
 
 [[package]]
 name = "unicorn-virtual"

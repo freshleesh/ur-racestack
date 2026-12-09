@@ -34,6 +34,7 @@ unicorn-astar = { path = "../team/crates/unicorn-astar" }   # UNICORN Racing: A*
 unicorn-obsmap = { path = "../team/crates/unicorn-obsmap" }   # UNICORN Racing: persistent obstacle map (obstacle_map)
 unicorn-vehid = { path = "../team/crates/unicorn-vehid", default-features = false }   # UNICORN Racing: vehicle model while driving (vehicle_id)
 unicorn-ilc = { path = "../team/crates/unicorn-ilc" }   # UNICORN Racing: lap-to-lap learning of the feed-forward curvature (ilc)
+unicorn-mapper = { path = "../team/crates/unicorn-mapper", default-features = false }   # UNICORN Racing: live 2D lidar mapping (lidar_mapper)
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["float_roundtrip"] }  # exact float parsing like Python json; must not depend on which crates are built together
 

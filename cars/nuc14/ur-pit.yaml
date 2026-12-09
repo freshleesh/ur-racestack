@@ -247,6 +247,16 @@ modules:
     requires: [/vesc/high_level/ackermann_cmd]   # ff's output; the board does not watch /ff/debug, which showed blocked
     provides:
       - {topic: /ilc/kappa, type: std_msgs/msg/Float64MultiArray}
+  - id: mapper
+    name: Live mapping (UNICORN)
+    layer: tools
+    description: "Builds a 2D map while the car drives (team/crates/unicorn-mapper, the Rust port of locest.mapper): GL-5 + IMU yaw rate + wheel speed, keyframe pose graph with loop closures; no localization needed. Stand still for the first second (gyro bias). /mapper/map (grid, every 2 s), /mapper/pose, /mapper/state. Saved on stop (and on /mapper/save) to cars/nuc14/runs/maps/<name>/: map.npz for the curve tools, trajectory.txt, map.pgm/yaml."
+    nodes: [lidar_mapper]
+    launch: [ros2, run, unicorn_nodes, lidar_mapper, --ros-args, -p, min_range:=0.3]
+    requires: [/scan, /imu/data_raw, /vesc/odom]
+    provides:
+      - {topic: /mapper/map, type: nav_msgs/msg/OccupancyGrid}
+      - {topic: /mapper/pose, type: nav_msgs/msg/Odometry, hz: 20}
   - id: vehid
     name: Vehicle model (UNICORN)
     layer: tools

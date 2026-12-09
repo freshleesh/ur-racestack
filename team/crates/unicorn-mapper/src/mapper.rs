@@ -467,6 +467,24 @@ impl Mapper {
         }
     }
 
+    /// The latest pose: the dead reckoning's newest sample moved by the last keyframe's correction (None before the
+    /// first keyframe). (time, pose)
+    pub fn pose_now(&self) -> Option<(f64, Pose)> {
+        let dr = self.dr.as_ref()?;
+        let (kf, xn) = (self.kf.last()?, self.nodes.last()?);
+        let th = xn[2] - kf.xd[2];
+        let (s, c) = th.sin_cos();
+        let cx = [xn[0] - (c * kf.xd[0] - s * kf.xd[1]), xn[1] - (s * kf.xd[0] + c * kf.xd[1])];
+        let t = dr.t_end();
+        let xd = dr.pose(t);
+        Some((t, [cx[0] + c * xd[0] - s * xd[1], cx[1] + s * xd[0] + c * xd[1], wrap(xd[2] + th)]))
+    }
+
+    /// Scans waiting for the dead reckoning (a growing number means the data is not keeping up).
+    pub fn backlog(&self) -> usize {
+        self.scans.len()
+    }
+
     /// Corrected pose at time t (the dead reckoning moved by the interpolated keyframe correction).
     fn corrections(&self) -> (Vec<f64>, Vec<Pose>) {
         let mut tk = Vec::with_capacity(self.kf.len());
