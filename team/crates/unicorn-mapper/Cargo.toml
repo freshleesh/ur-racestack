@@ -1,0 +1,19 @@
+[package]
+name = "unicorn-mapper"
+description = "UNICORN Racing: 2D lidar mapper (GL-5 + IMU yaw rate + wheel speed, keyframe pose graph), offline and live"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["bag"]
+bag = ["dep:unicorn-vehid"]
+
+[dependencies]
+unicorn-slam = { path = "../../../crates/unicorn-slam" }
+crc32fast = "1"
+unicorn-vehid = { path = "../unicorn-vehid", optional = true }
+
+[[bin]]
+name = "mapper"
+required-features = ["bag"]

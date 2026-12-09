@@ -1872,6 +1872,15 @@ name = "unicorn-ilc"
 version = "0.1.0"
 
 [[package]]
+name = "unicorn-mapper"
+version = "0.1.0"
+dependencies = [
+ "crc32fast",
+ "unicorn-slam",
+ "unicorn-vehid",
+]
+
+[[package]]
 name = "unicorn-next"
 version = "0.1.0"
 dependencies = [
