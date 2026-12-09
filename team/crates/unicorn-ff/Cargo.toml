@@ -1,0 +1,17 @@
+[package]
+name = "unicorn-ff"
+description = "UNICORN Racing: curvature feed-forward + feedback path tracking (ff controller core)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["bag"]
+bag = ["dep:unicorn-vehid"]
+
+[dependencies]
+unicorn-vehid = { path = "../unicorn-vehid", optional = true }
+
+[[bin]]
+name = "ffreplay"
+required-features = ["bag"]

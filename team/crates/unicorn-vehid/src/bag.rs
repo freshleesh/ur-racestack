@@ -148,7 +148,11 @@ pub fn for_each(path: &Path, topics: &[&str], mut f: impl FnMut(&str, f64, &[u8]
         // SAFETY: read-only map of a bag file nobody writes while we read it.
         let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| format!("{}: {e}", fp.display()))?;
         for msg in mcap::MessageStream::new(&map).map_err(|e| format!("{}: {e}", fp.display()))? {
-            let msg = msg.map_err(|e| format!("{}: {e}", fp.display()))?;
+            // a recording cut off (power lost, recorder killed) ends mid-record: keep what was read
+            let Ok(msg) = msg else {
+                eprintln!("{}: ends early (truncated recording), using the messages before", fp.display());
+                break;
+            };
             if topics.contains(&msg.channel.topic.as_str()) {
                 f(&msg.channel.topic, msg.log_time as f64 * 1e-9, &msg.data);
             }
@@ -180,7 +184,10 @@ pub fn read(path: &Path) -> Result<Series, String> {
         // SAFETY: read-only map of a bag file nobody writes while we read it.
         let map = unsafe { memmap2::Mmap::map(&file) }.map_err(|e| format!("{}: {e}", f.display()))?;
         for msg in mcap::MessageStream::new(&map).map_err(|e| format!("{}: {e}", f.display()))? {
-            let msg = msg.map_err(|e| format!("{}: {e}", f.display()))?;
+            let Ok(msg) = msg else {
+                eprintln!("{}: ends early (truncated recording), using the messages before", f.display());
+                break;
+            };
             let t = msg.log_time as f64 * 1e-9;
             let d: &[u8] = &msg.data;
             match msg.channel.topic.as_str() {

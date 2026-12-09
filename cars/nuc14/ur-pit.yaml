@@ -102,7 +102,16 @@ slots:
         provides:
           - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
       - id: ff
-        name: ff_controller (UNICORN)
+        name: ff_controller (UNICORN, Rust)
+        description: "UNICORN ff path tracker (Rust port, unicorn_nodes ff_controller, 2026-12-09): follows the local path on /behavior_strategy when a Planning block runs, else maps/${map}/raceline/raceline.csv; speed x ${ff_speed_scale}."
+        nodes: [ff_controller]
+        launch: [ros2, run, unicorn_nodes, ff_controller, --ros-args, --params-file, /work/unicorn-rs/team/ros/unicorn_control/config/ff_controller.yaml, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv", -p, pose_topic:=/car_state/odom, -p, imu_topic:=/imu/data, -p, drive_topic:=/vesc/high_level/ackermann_cmd, -p, "speed_scale:=${ff_speed_scale}", -p, path_topic:=/behavior_strategy]
+        grace_s: 10
+        requires: [/car_state/odom, /imu/data]
+        provides:
+          - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
+      - id: ff_py
+        name: ff_controller (Python, until the Rust one is driven)
         description: "UNICORN ff path tracker: follows the local path on /behavior_strategy when a Planning block runs, else maps/${map}/raceline/raceline.csv; speed x ${ff_speed_scale}."
         nodes: [ff_controller]
         launch: [ros2, run, unicorn_control, ff_controller, --ros-args, --params-file, /work/ur27/install/unicorn_control/share/unicorn_control/config/ff_controller.yaml, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv", -p, pose_topic:=/car_state/odom, -p, imu_topic:=/imu/data, -p, drive_topic:=/vesc/high_level/ackermann_cmd, -p, "speed_scale:=${ff_speed_scale}", -p, path_topic:=/behavior_strategy]

@@ -1864,6 +1864,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicorn-ff"
+version = "0.1.0"
+dependencies = [
+ "unicorn-vehid",
+]
+
+[[package]]
 name = "unicorn-globalplan"
 version = "0.1.0"
 dependencies = [
