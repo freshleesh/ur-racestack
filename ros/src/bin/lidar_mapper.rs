@@ -7,9 +7,10 @@
 //! Out: `/mapper/map` (OccupancyGrid at `grid_res`, occupied 100, the rest 0; every `publish_s`), `/mapper/pose`
 //!      (Odometry in the map frame = the start pose), `/mapper/state` (JSON: keyframes, loops, wheel scale, gyro bias,
 //!      backlog, last render ms).
-//! On exit (SIGINT, ur-pit stop) the map is finished (last optimization) and saved to `out_dir`/<name>/: map.npz
-//! (cells, res, nodes, scale; like locest's cache/map_<name>.npz: curvemap/extract.py and the rest of the map
-//! pipeline read it), trajectory.txt (t x y yaw per scan), map.pgm + map.yaml (`grid_res`, occupied black).
+//! On exit (SIGINT, ur-pit stop) the map is finished (last optimization) and saved to `out_dir`/<name>/ as a map
+//! folder locest can use: locest/curves.npz (track boundaries: unicorn-curvemap extract -> refine -> deloop),
+//! locest/map.npz (cells, res, nodes, scale), grid/<name>.pgm/yaml (walls from the curves) and grid/trajectory.txt;
+//! plus map.pgm/yaml (the raw cells at `grid_res`) for a look.
 //! The mapping runs in its own thread: sensor callbacks only queue data, so a loop search or an optimization
 //! (up to ~0.3 s on the laptop) never drops IMU or wheel samples.
 //! Parameters: `out_dir`, `grid_res` (0.05), `publish_s` (2.0), `min_range` (0.15; 0.3 on nuc14's 12-07 bag), `mask`
@@ -73,24 +74,27 @@ fn grid_of(cells: &[(f64, f64)], res: f64) -> Option<(f64, f64, f64, usize, usiz
 }
 
 fn save(m: &Mapper, dir: &std::path::Path, grid_res: f64) -> std::io::Result<String> {
-    std::fs::create_dir_all(dir)?;
+    let loc = dir.join("locest");
+    std::fs::create_dir_all(&loc)?;
     let cells = m.render();
     let st = m.stats();
     let nodes: Vec<f64> = m.nodes.iter().flat_map(|x| x.iter().copied()).collect();
     npz::write(
-        &dir.join("map.npz"),
+        &loc.join("map.npz"),
         &[
             npz::Arr { name: "cells", shape: vec![cells.len(), 2], data: cells.iter().flat_map(|c| [c.0, c.1]).collect() },
             npz::Arr { name: "res", shape: vec![], data: vec![m.p.res] },
             npz::Arr { name: "nodes", shape: vec![m.nodes.len(), 3], data: nodes },
             npz::Arr { name: "scale", shape: vec![], data: vec![st.scale] },
-            npz::Arr { name: "align", shape: vec![3], data: vec![0.0, 0.0, 0.0] },
         ],
     )?;
-    let traj: String = m.trajectory().iter().map(|(t, x)| format!("{t:.6} {:.4} {:.4} {:.5}\n", x[0], x[1], x[2])).collect();
-    std::fs::write(dir.join("trajectory.txt"), traj)?;
+    let traj = m.trajectory();
+    let grid = dir.join("grid");
+    std::fs::create_dir_all(&grid)?;
+    let ts: String = traj.iter().map(|(t, x)| format!("{t:.6} {:.4} {:.4} {:.5}\n", x[0], x[1], x[2])).collect();
+    std::fs::write(grid.join("trajectory.txt"), ts)?;
     if let Some((res, ox, oy, w, h, d)) = grid_of(&cells, grid_res) {
-        // pgm rows top (max y) first: occupied 0 (black), the rest 254 (free)
+        // the raw cells: occupied 0 (black), the rest 254
         let mut img = format!("P5\n{w} {h}\n255\n").into_bytes();
         for r in (0..h).rev() {
             img.extend(d[r * w..(r + 1) * w].iter().map(|&v| if v >= 50 { 0u8 } else { 254u8 }));
@@ -101,14 +105,24 @@ fn save(m: &Mapper, dir: &std::path::Path, grid_res: f64) -> std::io::Result<Str
             format!("image: map.pgm\nresolution: {res}\norigin: [{ox:.4}, {oy:.4}, 0.0]\nnegate: 0\noccupied_thresh: 0.65\nfree_thresh: 0.196\n"),
         )?;
     }
+    // locest's curves
+    let tr: Vec<(f64, f64)> = traj.iter().step_by(20).map(|(_, x)| (x[0], x[1])).collect();
+    let mpts = m.placed_points(2);
+    let mut lines = vec![];
+    let curves = unicorn_curvemap::curves_of(&cells, m.p.res, &tr, &mpts, &Default::default(), &Default::default(), &mut |s| lines.push(s));
+    unicorn_curvemap::io::save_curves(&loc.join("curves.npz"), &curves)?;
+    let name = dir.file_name().map_or("map".to_string(), |n| n.to_string_lossy().to_string());
+    unicorn_curvemap::io::write_grid(&grid, &name, &curves, 0.05)?;
     Ok(format!(
-        "saved {}: {} cells, {} keyframes, {} loops, wheel scale {:.4}, gyro bias {:+.3} deg/s",
+        "saved {}: {} cells, {} keyframes, {} loops, wheel scale {:.4}, gyro bias {:+.3} deg/s; curves {} ({})",
         dir.display(),
         cells.len(),
         st.keyframes,
         st.loops,
         st.scale,
-        st.bias.to_degrees()
+        st.bias.to_degrees(),
+        curves.iter().map(|c| format!("{:.1} m", c.len() as f64 * 0.01)).collect::<Vec<_>>().join(", "),
+        lines.iter().filter(|l| l.starts_with("track region") || l.starts_with("deloop")).cloned().collect::<Vec<_>>().join("; ")
     ))
 }
 

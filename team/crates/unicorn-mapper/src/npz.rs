@@ -1,4 +1,5 @@
-//! Minimal .npz writer (zip of .npy, stored, little-endian f64), so numpy (locest, curvemap) reads the mapper's output.
+//! Minimal .npz writer (zip of .npy, stored, little-endian f64), so numpy (locest, curvemap) reads the mapper's output,
+//! and reader (stored or deflated entries; f8 / f4 / i8 / i4 arrays as f64; np.savez and np.savez_compressed).
 
 use std::io::Write;
 
@@ -71,4 +72,92 @@ pub fn write(path: &std::path::Path, arrays: &[Arr]) -> std::io::Result<()> {
     f.extend_from_slice(&cd_off.to_le_bytes());
     f.extend_from_slice(&0u16.to_le_bytes());
     std::fs::File::create(path)?.write_all(&f)
+}
+
+/// A read array: shape and values as f64.
+#[derive(Debug, Clone)]
+pub struct Array {
+    pub shape: Vec<usize>,
+    pub data: Vec<f64>,
+}
+
+impl Array {
+    /// Rows of an N×2 array.
+    pub fn xy(&self) -> Vec<(f64, f64)> {
+        self.data.chunks_exact(2).map(|c| (c[0], c[1])).collect()
+    }
+    pub fn scalar(&self) -> f64 {
+        self.data.first().copied().unwrap_or(f64::NAN)
+    }
+}
+
+fn parse_npy(b: &[u8]) -> Result<Array, String> {
+    if b.len() < 10 || &b[..6] != b"\x93NUMPY" {
+        return Err("not a .npy".into());
+    }
+    let (hl, off) = if b[6] == 1 { (u16::from_le_bytes([b[8], b[9]]) as usize, 10) } else { (u32::from_le_bytes([b[8], b[9], b[10], b[11]]) as usize, 12) };
+    let h = std::str::from_utf8(&b[off..off + hl]).map_err(|e| e.to_string())?;
+    let descr = h.split("'descr':").nth(1).and_then(|x| x.split('\'').nth(1)).ok_or("no descr")?.to_string();
+    if h.contains("'fortran_order': True") {
+        return Err("fortran order".into());
+    }
+    let shape_s = h.split("'shape':").nth(1).and_then(|x| x.split('(').nth(1)).and_then(|x| x.split(')').next()).ok_or("no shape")?;
+    let shape: Vec<usize> = shape_s.split(',').filter_map(|v| v.trim().parse().ok()).collect();
+    let d = &b[off + hl..];
+    let n: usize = shape.iter().product();
+    let data: Vec<f64> = match descr.as_str() {
+        "<f8" => d.chunks_exact(8).take(n).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect(),
+        "<f4" => d.chunks_exact(4).take(n).map(|c| f64::from(f32::from_le_bytes(c.try_into().unwrap()))).collect(),
+        "<i8" => d.chunks_exact(8).take(n).map(|c| i64::from_le_bytes(c.try_into().unwrap()) as f64).collect(),
+        "<i4" => d.chunks_exact(4).take(n).map(|c| f64::from(i32::from_le_bytes(c.try_into().unwrap()))).collect(),
+        "|b1" | "|u1" => d.iter().take(n).map(|&v| f64::from(v)).collect(),
+        _ => return Err(format!("dtype {descr} not read")),
+    };
+    Ok(Array { shape, data })
+}
+
+/// All numeric arrays of an .npz (others, e.g. strings, are skipped).
+pub fn read(path: &std::path::Path) -> Result<std::collections::HashMap<String, Array>, String> {
+    use std::io::Read;
+    let b = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    // end of central directory
+    let eocd = (0..b.len().saturating_sub(21)).rev().find(|&i| b[i..i + 4] == [0x50, 0x4b, 0x05, 0x06]).ok_or("no zip directory")?;
+    let u16a = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as usize;
+    let u32a = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
+    let (n, mut p) = (u16a(eocd + 10), u32a(eocd + 16));
+    let mut out = std::collections::HashMap::new();
+    for _ in 0..n {
+        let (method, csize, nlen, xlen, clen, loff) = (u16a(p + 10), u32a(p + 20), u16a(p + 28), u16a(p + 30), u16a(p + 32), u32a(p + 42));
+        let name = String::from_utf8_lossy(&b[p + 46..p + 46 + nlen]).to_string();
+        p += 46 + nlen + xlen + clen;
+        let data_at = loff + 30 + u16a(loff + 26) + u16a(loff + 28);
+        let raw = &b[data_at..data_at + csize];
+        let bytes = match method {
+            0 => raw.to_vec(),
+            8 => {
+                let mut v = Vec::new();
+                flate2::read::DeflateDecoder::new(raw).read_to_end(&mut v).map_err(|e| e.to_string())?;
+                v
+            }
+            m => return Err(format!("{name}: zip method {m}")),
+        };
+        if let Ok(a) = parse_npy(&bytes) {
+            out.insert(name.trim_end_matches(".npy").to_string(), a);
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn writes_and_reads_back() {
+        let p = std::env::temp_dir().join(format!("npz_rt_{}.npz", std::process::id()));
+        super::write(&p, &[super::Arr { name: "a", shape: vec![2, 2], data: vec![1.0, 2.0, 3.0, 4.5] }, super::Arr { name: "s", shape: vec![], data: vec![7.0] }]).unwrap();
+        let r = super::read(&p).unwrap();
+        assert_eq!(r["a"].shape, vec![2, 2]);
+        assert_eq!(r["a"].data, vec![1.0, 2.0, 3.0, 4.5]);
+        assert_eq!(r["s"].scalar(), 7.0);
+        std::fs::remove_file(p).ok();
+    }
 }

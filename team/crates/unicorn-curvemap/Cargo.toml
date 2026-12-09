@@ -1,0 +1,19 @@
+[package]
+name = "unicorn-curvemap"
+description = "UNICORN Racing: track boundaries as closed curves (locest's map) from a cell map and scans, and their signed distance field"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["bag"]
+bag = ["unicorn-mapper/bag", "dep:unicorn-vehid"]
+
+[dependencies]
+unicorn-mapper = { path = "../unicorn-mapper", default-features = false }
+unicorn-globalplan = { path = "../../../crates/unicorn-globalplan" }
+unicorn-vehid = { path = "../unicorn-vehid", optional = true }
+
+[[bin]]
+name = "trackmap"
+required-features = ["bag"]

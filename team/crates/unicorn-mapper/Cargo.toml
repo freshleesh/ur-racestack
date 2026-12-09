@@ -12,6 +12,7 @@ bag = ["dep:unicorn-vehid"]
 [dependencies]
 unicorn-slam = { path = "../../../crates/unicorn-slam" }
 crc32fast = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 unicorn-vehid = { path = "../unicorn-vehid", optional = true }
 
 [[bin]]

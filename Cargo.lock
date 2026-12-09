@@ -1855,6 +1855,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicorn-curvemap"
+version = "0.1.0"
+dependencies = [
+ "unicorn-globalplan",
+ "unicorn-mapper",
+ "unicorn-vehid",
+]
+
+[[package]]
 name = "unicorn-globalplan"
 version = "0.1.0"
 dependencies = [
@@ -1876,6 +1885,7 @@ name = "unicorn-mapper"
 version = "0.1.0"
 dependencies = [
  "crc32fast",
+ "flate2",
  "unicorn-slam",
  "unicorn-vehid",
 ]

@@ -525,6 +525,24 @@ impl Mapper {
         Some([cx + co * xd[0] - s * xd[1], cy + s * xd[0] + co * xd[1], xd[2] + ct])
     }
 
+    /// Scan points placed with the corrected trajectory, every `step`-th scan: [x, y, laser x, laser y] in the map
+    /// (what tools/loc_data/curvemap/refine.py reads as `mpts`).
+    pub fn placed_points(&self, step: usize) -> Vec<[f64; 4]> {
+        let (tk, c) = self.corrections();
+        let (lx, ly) = (self.p.laser[0], self.p.laser[1]);
+        let mut out = Vec::new();
+        for pl in self.placed.iter().step_by(step.max(1)) {
+            let Some(x) = self.pose_at(&tk, &c, pl.t) else { continue };
+            let (s, co) = x[2].sin_cos();
+            let (ox, oy) = (x[0] + co * lx - s * ly, x[1] + s * lx + co * ly);
+            for &(px, py) in &pl.pts {
+                let (px, py) = (f64::from(px), f64::from(py));
+                out.push([x[0] + co * px - s * py, x[1] + s * px + co * py, ox, oy]);
+            }
+        }
+        out
+    }
+
     /// Occupied cells (centres): every scan placed with the corrected trajectory, cells hit >= min_hits times.
     pub fn render(&self) -> Vec<(f64, f64)> {
         let (tk, c) = self.corrections();
