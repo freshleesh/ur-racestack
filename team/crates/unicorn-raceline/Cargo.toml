@@ -1,0 +1,18 @@
+[package]
+name = "unicorn-raceline"
+description = "UNICORN Racing: raceline tools (mask, min-curvature line via unicorn-globalplan, speed profile, json sync)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+unicorn-globalplan = { path = "../../../crates/unicorn-globalplan" }
+serde_json.workspace = true
+image.workspace = true
+
+[[bin]]
+name = "make_raceline"
+[[bin]]
+name = "speed_profile"
+[[bin]]
+name = "to_racestack_map"

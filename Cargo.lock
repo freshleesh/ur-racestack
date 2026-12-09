@@ -1997,6 +1997,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "unicorn-raceline"
+version = "0.1.0"
+dependencies = [
+ "image",
+ "serde_json",
+ "unicorn-globalplan",
+]
+
+[[package]]
 name = "unicorn-safety"
 version = "0.1.0"
 dependencies = [

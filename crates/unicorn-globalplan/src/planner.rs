@@ -77,6 +77,9 @@ pub struct PlannerParams {
     pub fix_watershed_fallback: bool,
     /// Removes the factor of two in the IQP objective (`trajectory_planning_helpers/opt_min_curv.py:199-206,308`).
     pub fix_tph_objective: bool,
+    /// Size of the morphological opening applied to the map image (cells; the node hardcodes 9 = 0.45 m at 5 cm,
+    /// which deletes narrow lanes). 0 = off (UNICORN's make_raceline on a hand-painted mask, 2026-12-09).
+    pub opening: usize,
 }
 
 impl Default for PlannerParams {
@@ -99,6 +102,7 @@ impl Default for PlannerParams {
             fix_skip_second_iqp: false,
             fix_watershed_fallback: false,
             fix_tph_objective: false,
+            opening: 9,
         }
     }
 }
@@ -501,7 +505,7 @@ impl GlobalPlanner {
         times.add("0_read_map", t.elapsed().as_secs_f64());
 
         let t = Instant::now();
-        let opening = morph_open(&bw, 9);
+        let opening = if self.params.opening == 0 { bw.clone() } else { morph_open(&bw, self.params.opening) };
         times.add("1_opening", t.elapsed().as_secs_f64());
 
         let t = Instant::now();
