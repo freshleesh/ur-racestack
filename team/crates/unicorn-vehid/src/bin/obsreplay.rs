@@ -128,6 +128,10 @@ fn main() {
     let mut first_conf: Option<(f64, f64)> = None;
     let mut last_line = String::new();
     let mut stats: Vec<(f64, usize, usize)> = vec![];
+    // static points within 0.5 m of the raceline: how long each (5 cm key) stays; short ones are phantoms
+    let mut alive: std::collections::HashMap<(i64, i64), f64> = Default::default();
+    let mut lifetimes: Vec<f64> = vec![];
+    let near_line = |x: f64, y: f64| line.iter().any(|q| (q.0 - x).powi(2) + (q.1 - y).powi(2) < 0.25);
     bag::for_each(Path::new(&a[0]), &["/scan"], |_, _, m| {
         let Some(mut c) = Cdr::new(m) else { return };
         let Some(ts) = c.header() else { return };
@@ -163,6 +167,17 @@ fn main() {
         }
         map.update(&scan, Some(&walls));
         let rel_t = t - t_start;
+        {
+            let now: std::collections::HashSet<(i64, i64)> =
+                map.static_cells().into_iter().filter(|(_, q)| near_line(q.0, q.1)).map(|(k, _)| k).collect();
+            for k in &now {
+                alive.entry(*k).or_insert(rel_t);
+            }
+            let gone: Vec<(i64, i64)> = alive.keys().filter(|k| !now.contains(k)).copied().collect();
+            for k in gone {
+                lifetimes.push(rel_t - alive.remove(&k).unwrap());
+            }
+        }
         if (rel_t * 40.0).round() as i64 % 400 == 0 {
             let sp = map.static_points();
             stats.push((rel_t, sp.len(), sp.iter().filter(|q| walls.dist(q.0, q.1) < 0.35).count()));
@@ -188,6 +203,14 @@ fn main() {
         }
     })
     .unwrap();
+    let short = lifetimes.iter().filter(|&&l| l < 0.5).count();
+    println!(
+        "near-raceline static cells: {} came and went ({} lived < 0.5 s, {} < 0.1 s), {} still there",
+        lifetimes.len(),
+        short,
+        lifetimes.iter().filter(|&&l| l < 0.1).count(),
+        alive.len()
+    );
     for (t, n, nw) in &stats {
         println!("  t {t:5.1}: {n} static points, {nw} near walls");
     }

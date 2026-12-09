@@ -402,6 +402,11 @@ impl ObstacleMap {
         self.cells.values().filter(|c| (c.x - x).hypot(c.y - y) < r).map(|c| (c.x, c.y, c.hits, c.miss, c.dynamic)).collect()
     }
 
+    /// Debug: the confirmed static cells with their keys.
+    pub fn static_cells(&self) -> Vec<((i64, i64), (f64, f64))> {
+        self.cells.iter().filter(|(_, c)| self.confirmed(c) && !c.dynamic).map(|(k, c)| (*k, (c.x, c.y))).collect()
+    }
+
     pub fn static_points(&self) -> Vec<(f64, f64)> {
         self.cells.values().filter(|c| self.confirmed(c) && !c.dynamic).map(|c| (c.x, c.y)).collect()
     }
