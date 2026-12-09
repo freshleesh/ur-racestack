@@ -1,0 +1,18 @@
+[package]
+name = "unicorn-locest"
+description = "UNICORN Racing: 2D localization on the track-boundary curves (GL-5 + IMU yaw rate + wheel / lidar odometry), two-stage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = ["bag"]
+bag = ["dep:unicorn-vehid"]
+
+[dependencies]
+unicorn-mapper = { path = "../unicorn-mapper", default-features = false }
+unicorn-vehid = { path = "../unicorn-vehid", optional = true }
+
+[[bin]]
+name = "locreplay"
+required-features = ["bag"]

@@ -1888,6 +1888,14 @@ name = "unicorn-ilc"
 version = "0.1.0"
 
 [[package]]
+name = "unicorn-locest"
+version = "0.1.0"
+dependencies = [
+ "unicorn-mapper",
+ "unicorn-vehid",
+]
+
+[[package]]
 name = "unicorn-mapper"
 version = "0.1.0"
 dependencies = [
