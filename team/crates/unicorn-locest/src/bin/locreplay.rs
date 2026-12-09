@@ -194,6 +194,7 @@ fn main() {
     let mut csv = String::from("t,x,y,yaw,ref_x,ref_y,ref_yaw\n");
     let (mut upd_time, mut n_upd) = (0.0f64, 0usize);
     let mut fits: Vec<f64> = vec![];
+    let mut upd_moving: Vec<f64> = vec![];
     let mut t_start: Option<f64> = None;
     for (_, ev) in evs {
         match ev {
@@ -258,6 +259,9 @@ fn main() {
                     let c0 = Instant::now();
                     e.update(&s);
                     upd_time += c0.elapsed().as_secs_f64();
+                    if v.abs() > 0.5 {
+                        upd_moving.push(c0.elapsed().as_secs_f64() * 1e3);
+                    }
                     if let Some(ts) = e.twost.as_ref() {
                         if ts.fit.is_finite() {
                             fits.push(ts.fit);
@@ -291,6 +295,11 @@ fn main() {
         pct(&mut dyaw, 1.0),
         1e3 * upd_time / n_upd.max(1) as f64
     );
+    if !upd_moving.is_empty() {
+        upd_moving.sort_by(f64::total_cmp);
+        let n = upd_moving.len();
+        println!("scan update while driving: median {:.2} p95 {:.2} max {:.1} ms ({n} scans)", upd_moving[n / 2], upd_moving[n * 95 / 100], upd_moving[n - 1]);
+    }
     if !fits.is_empty() {
         let m = fits.iter().sum::<f64>() / fits.len() as f64;
         let low = fits.iter().filter(|&&f| f < 0.5).count();

@@ -1227,6 +1227,13 @@ name = "unicorn-ilc"
 version = "0.1.0"
 
 [[package]]
+name = "unicorn-locest"
+version = "0.1.0"
+dependencies = [
+ "unicorn-mapper",
+]
+
+[[package]]
 name = "unicorn-mapper"
 version = "0.1.0"
 dependencies = [
@@ -1267,6 +1274,7 @@ dependencies = [
  "unicorn-ff",
  "unicorn-globalplan",
  "unicorn-ilc",
+ "unicorn-locest",
  "unicorn-mapper",
  "unicorn-next",
  "unicorn-obsmap",

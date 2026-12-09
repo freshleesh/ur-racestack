@@ -37,6 +37,7 @@ unicorn-ilc = { path = "../team/crates/unicorn-ilc" }   # UNICORN Racing: lap-to
 unicorn-mapper = { path = "../team/crates/unicorn-mapper", default-features = false }   # UNICORN Racing: live 2D lidar mapping (lidar_mapper)
 unicorn-curvemap = { path = "../team/crates/unicorn-curvemap", default-features = false }   # UNICORN Racing: track boundary curves for locest (lidar_mapper saves them)
 unicorn-ff = { path = "../team/crates/unicorn-ff", default-features = false }   # UNICORN Racing: ff path tracking controller (ff_controller)
+unicorn-locest = { path = "../team/crates/unicorn-locest", default-features = false }   # UNICORN Racing: 2D localization on the track curves (locest_node)
 serde_yaml = "0.9"
 serde_json = { version = "1", features = ["float_roundtrip"] }  # exact float parsing like Python json; must not depend on which crates are built together
 
