@@ -11,7 +11,7 @@ ROS_DOMAIN_ID 78); ours runs next to it in the car image, nothing of the native 
 | VESC | 60_MK6_HP, stock firmware 6.5, no arbiter | 6.06 + ELRS arbiter |
 | Manual / deadman | laptop Xbox pad -> `/joy` (`laptop_joy.sh`), drive gate LB held = manual, RB press toggles autodrive | ELRS radio |
 | Steering | servo 0.56 + 1.2135 x rad, +-0.27 rad (servo 0.232..0.888) | -0.72, 0.463 |
-| speed_to_erpm | 3520 (native 3200 read 1.10x the pose; old tyres, re-check with nuc14's tyres) | 4675 |
+| speed_to_erpm | 3520 (native 3200 read 1.10x the pose; with nuc14's tyres wheel / pose 1.001, bag_1797335412) | 4675 |
 | wheelbase | 0.33 | 0.325 |
 
 ## Run
