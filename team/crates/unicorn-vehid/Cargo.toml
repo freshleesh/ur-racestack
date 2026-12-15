@@ -39,3 +39,7 @@ required-features = ["bag"]
 [[bin]]
 name = "follow"
 required-features = ["bag"]
+
+[[bin]]
+name = "hwtest"
+required-features = ["bag"]
