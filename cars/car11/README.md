@@ -34,7 +34,8 @@ tuning (speed-dependent gain, preview) is nuc14's.
 ## Install (12-15)
 
 - image: `unicorn-rust:jazzy` from the laptop (`docker save | docker load`), `unicorn-car:jazzy` built on the car
-  (`docker build -f docker/Dockerfile.car docker/`).
+  from `docker/Dockerfile.car-hokuyo` (no Livox / SOSLAB / ELRS drivers: the full file's PCL download stalled at
+  ~300 KB/s on this WiFi).
 - repository: copied to `~/racestack/unicorn-rs` (rsync of the laptop tree, no build outputs); ROS nodes built on
   the car: `docker/run.sh bash -c "cd ros && cargo build --release --bins"`.
 - ur-pit: `pitwall/ros/build.sh` with racestack's messages (see cars/unicorn3/README.md) -> `~/racestack/urpit-bin`
