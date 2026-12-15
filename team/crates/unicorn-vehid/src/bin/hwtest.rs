@@ -2,6 +2,10 @@
 //!
 //!     cargo run --release -p unicorn-vehid --bin hwtest -- <bag> <what> [options]
 //!
+//! Cars without /imu/data (70.11) use the VESC IMU /vesc/sensors/imu, rotated by --imu-yaw <deg> (70.11: 90) unless
+//! /tf_static has base_link -> vesc_imu_rot -> vesc_imu; cars without the arbiter (70.11) take the servo steps from
+//! /vesc/sensors/servo_position_command and the throttle / brake phases from the speed command vs the wheel speed.
+//!
 //! what:
 //!   rates    topic rates and jitter (lidar, IMU, pose, VESC, commands), scan stamp age
 //!   (RC / manual driving: the steps are taken from the servo output in /vesc/arbiter/state, lateral from the IMU;
@@ -39,6 +43,13 @@ struct D {
     rc: Vec<(f64, f64, f64)>,   // /vesc/arbiter/state: log time, rc steer, rc throttle (-1..1)
     rates: std::collections::BTreeMap<String, Vec<f64>>,
     rot: Option<[[f64; 3]; 3]>, // base <- imu
+    vimu: Vec<(f64, [f64; 3], [f64; 3])>, // /vesc/sensors/imu (used when there is no /imu/data)
+    servo_cmd: Vec<(f64, f64)>,          // /vesc/sensors/servo_position_command (used when there is no arbiter)
+    tf_vimu: [Option<[[f64; 3]; 3]>; 2], // base_link -> vesc_imu_rot, vesc_imu_rot -> vesc_imu
+}
+
+fn mm(a: &[[f64; 3]; 3], b: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    [0, 1, 2].map(|i| [0, 1, 2].map(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
 }
 
 fn quat_mat(q: [f64; 4]) -> [[f64; 3]; 3] {
@@ -56,7 +67,7 @@ fn mv(r: &[[f64; 3]; 3], v: &[f64; 3]) -> [f64; 3] {
 
 fn read(bag_path: &Path) -> D {
     let mut d = D::default();
-    let watch = ["/scan", "/imu/data", "/imu/data_raw", "/car_state/odom", "/vesc/odom", "/vesc/sensors/core", "/vesc/ackermann_cmd", "/vesc/high_level/ackermann_cmd", "/vesc/commands/servo/position", "/vesc/commands/motor/speed", "/tf_static", "/ff/debug", "/behavior_strategy", "/vesc/arbiter/state"];
+    let watch = ["/scan", "/imu/data", "/imu/data_raw", "/car_state/odom", "/vesc/odom", "/vesc/sensors/core", "/vesc/ackermann_cmd", "/vesc/high_level/ackermann_cmd", "/vesc/commands/servo/position", "/vesc/commands/motor/speed", "/tf_static", "/ff/debug", "/behavior_strategy", "/vesc/arbiter/state", "/vesc/sensors/imu", "/vesc/sensors/servo_position_command"];
     bag::for_each(bag_path, &watch, |tp, t, m| {
         d.rates.entry(tp.to_string()).or_default().push(t);
         let Some(mut c) = Cdr::new(m) else { return };
@@ -67,8 +78,12 @@ fn read(bag_path: &Path) -> D {
                 for _ in 0..n {
                     let (Some(_), Some(_), Some(p), Some(ch)) = (c.i32(), c.u32(), c.str(), c.str()) else { return };
                     let (Some(_), Some(q)) = (c.f64s(3), c.f64s(4)) else { return };
-                    if p == "base_link" && ch == "imu_link" {
-                        d.rot = Some(quat_mat([q[0], q[1], q[2], q[3]]));
+                    let r = quat_mat([q[0], q[1], q[2], q[3]]);
+                    match (p.as_str(), ch.as_str()) {
+                        ("base_link", "imu_link") => d.rot = Some(r),
+                        ("base_link", "vesc_imu_rot") => d.tf_vimu[0] = Some(r),
+                        ("vesc_imu_rot", "vesc_imu") => d.tf_vimu[1] = Some(r),
+                        _ => {}
                     }
                 }
             }
@@ -77,11 +92,17 @@ fn read(bag_path: &Path) -> D {
                     d.scan.push((t, s));
                 }
             }
-            "/imu/data" => {
+            "/imu/data" | "/vesc/sensors/imu" => {
                 c.header();
                 c.f64s(13);
                 let (Some(w), _, Some(a)) = (c.f64s(3), c.f64s(9), c.f64s(3)) else { return };
-                d.imu.push((t, [w[0], w[1], w[2]], [a[0], a[1], a[2]]));
+                let v = (t, [w[0], w[1], w[2]], [a[0], a[1], a[2]]);
+                if tp == "/imu/data" { d.imu.push(v) } else { d.vimu.push(v) }
+            }
+            "/vesc/sensors/servo_position_command" => {
+                if let Some(v) = c.f64s(1) {
+                    d.servo_cmd.push((t, v[0]));
+                }
             }
             "/car_state/odom" | "/vesc/odom" => {
                 let Some(st) = c.header() else { return };
@@ -136,6 +157,28 @@ fn read(bag_path: &Path) -> D {
     });
     for v in d.rates.values_mut() {
         v.sort_by(f64::total_cmp);
+    }
+    if d.imu.is_empty() && !d.vimu.is_empty() {
+        d.imu = std::mem::take(&mut d.vimu);
+        if let [Some(a), Some(b)] = d.tf_vimu {
+            d.rot = Some(mm(&a, &b));
+        }
+    }
+    if d.arb.is_empty() && !d.servo_cmd.is_empty() {
+        d.arb = d.servo_cmd.iter().map(|&(t, v)| (t, 0, v)).collect();
+    }
+    // no RC channels: throttle / brake phases from the speed command against the wheel speed (VESC speed control)
+    if d.rc.is_empty() && !d.cmd.is_empty() && !d.wheel.is_empty() {
+        let w = &d.wheel;
+        d.rc = d
+            .cmd
+            .iter()
+            .map(|&(t, st, sp)| {
+                let i = w.partition_point(|x| x.0 <= t);
+                let v = if i == 0 { 0.0 } else { w[i - 1].1 };
+                (t, st, ((sp - v) / 1.0).clamp(-1.0, 1.0))
+            })
+            .collect();
     }
     d
 }
@@ -292,7 +335,7 @@ fn steer_servo(d: &D, min_step: f64) {
         println!(
             "  t {:7.2}: servo {s0:.3} -> {s1:.3} ({}) at {v:.1} m/s: yaw rate {w0:+.2} -> {wf:+.2} rad/s, dead time {:.0} ms, 63 % at {:.0} ms",
             t - t_first,
-            match mode { 1 => "manual", 2 => "auto", _ => "mode ?" },
+            match mode { 1 => "manual", 2 => "auto", 0 => "servo cmd", _ => "mode ?" },
             da * 1e3,
             db * 1e3
         );
@@ -677,11 +720,29 @@ fn health(d: &D) {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
-        eprintln!("usage: hwtest <bag> <rates|steer|accel|lateral|laps|latency|odom|health|all> [--min-step 0.05] [--min-servo 0.04] [--radius R] [--slip 0.15] [--imu]");
+        eprintln!("usage: hwtest <bag> <rates|steer|accel|lateral|laps|latency|odom|health|all> [--min-step 0.05] [--min-servo 0.04] [--radius R] [--slip 0.15] [--imu] [--imu-yaw deg] [--erpm-gain 3200]");
         std::process::exit(2);
     }
     let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).and_then(|v| v.parse::<f64>().ok());
-    let d = read(Path::new(&a[0]));
+    let mut d = read(Path::new(&a[0]));
+    if let Some(y) = get("--imu-yaw") {
+        let (c, s) = (y.to_radians().cos(), y.to_radians().sin());
+        d.rot = Some([[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]);
+    }
+    // no /vesc/odom (70.11 runs vesc_to_odom only with its localization): wheel speed from the erpm
+    if d.wheel.is_empty() && !d.core.is_empty() {
+        let g = get("--erpm-gain").unwrap_or(3200.0);
+        eprintln!("(no /vesc/odom: wheel speed = erpm / {g})");
+        d.wheel = d.core.iter().map(|c| (c.0, c.1[6] / g)).collect();
+        if d.rc.is_empty() && !d.cmd.is_empty() {
+            let w = &d.wheel;
+            d.rc = d.cmd.iter().map(|&(t, st, sp)| {
+                let i = w.partition_point(|x| x.0 <= t);
+                let v = if i == 0 { 0.0 } else { w[i - 1].1 };
+                (t, st, (sp - v).clamp(-1.0, 1.0))
+            }).collect();
+        }
+    }
     if d.rot.is_none() {
         eprintln!("(no base_link -> imu_link in /tf_static: IMU taken as base_link)");
     }
