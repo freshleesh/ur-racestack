@@ -1,7 +1,7 @@
 # car11 on ur-pit v2 (2026-12-15): the nuc14 manifest moved to the comparison car 192.168.70.11 (README.md).
 # Differences from nuc14: Hokuyo UST instead of the GL-5, the VESC's own IMU (no MicroStrain driver), stock VESC
 # firmware (no ELRS arbiter): the drive gate takes the laptop's Xbox pad (/joy via laptop_joy.sh): LB held = manual,
-# RB held = autodrive, release = stop. Maps: cars/car11/maps (symlink), so the 12-15 track map is here.
+# RB press = autodrive on / next press off (auto_engage toggle). Maps: cars/car11/maps (symlink), so the 12-15 track map is here.
 board: car11 (70.11) · our stack · ur-pit v2
 # map: a folder in maps_dir (SLAM map + raceline + sectors, docs/MAPS.md); slam_mode: mapping | localization (on ${map}).
 # Choices made on the board are kept in state_file across restarts and reboots.
@@ -275,10 +275,10 @@ modules:
   - id: gate
     name: Drive gate (Rust)
     layer: control
-    description: "racestack drive_gate, real-car mode (fail-closed): LB held = manual (left stick speed up to joy_max_speed, right stick steering); RB held = autodrive (controller command, capped at max_auto_speed); nothing held or the pad silent = zeros. Stop the gate before a bench button."
+    description: "racestack drive_gate, real-car mode (fail-closed), auto_engage toggle: RB press = autodrive on (controller command, capped at max_auto_speed), next RB press = off; LB held = manual (left stick speed up to joy_max_speed, right stick steering) and cancels autodrive; pad silent, stale command or stale localization/scan = zeros and autodrive off (a new RB press needed). Stopping = speed 0 at once: the VESC brakes as hard as its speed PID allows. Stop the gate before a bench button."
     nodes: [simple_mux]
-    launch: [ros2, launch, unicorn_nodes, board_gate.launch.xml, "sim:=false", "vehicle:=CAR", "max_auto_speed:=${max_auto_speed}", "joy_max_speed:=${joy_max_speed}"]
-    requires: [/vesc/high_level/ackermann_cmd, /joy]   # deadman = the pad
+    launch: [ros2, launch, unicorn_nodes, board_gate.launch.xml, "sim:=false", "vehicle:=CAR", "max_auto_speed:=${max_auto_speed}", "joy_max_speed:=${joy_max_speed}", "auto_engage:=toggle"]
+    requires: [/vesc/high_level/ackermann_cmd, /joy]   # the pad: RB toggles autodrive, LB manual
     provides:
       - {topic: /vesc/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 40}
       - {topic: /drive_gate/state, type: std_msgs/msg/String}

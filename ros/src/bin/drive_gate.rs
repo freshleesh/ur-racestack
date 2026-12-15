@@ -87,6 +87,8 @@ fn build_params(y: &serde_yaml::Value) -> Result<GateParams, String> {
         Some("hold") => p.engage = AutoEngage::Hold,
         // nuc14 (2026-12-04): an ELRS arbiter in the VESC decides; the joystick is ignored
         Some("arbiter") => p.engage = AutoEngage::Arbiter,
+        // car11 (2026-12-15): a press of the auto button turns autodrive on, the next one off
+        Some("toggle") => p.engage = AutoEngage::Toggle,
         Some("latch") if sim => p.engage = AutoEngage::Latch,
         Some("latch") => return Err("auto_engage=latch is refused unless sim=true".to_owned()),
         Some(other) => return Err(format!("unknown auto_engage '{other}'")),

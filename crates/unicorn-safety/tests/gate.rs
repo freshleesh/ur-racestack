@@ -387,3 +387,60 @@ fn arbiter_auto_still_needs_a_fresh_command_and_sensors() {
     g.on_auto_cmd(0.0, 2.0, 0.0);
     assert_eq!(g.step(0.05).reason, Some(StopReason::SensorsStale), "no localization / scan");
 }
+
+fn toggle_gate() -> DriveGate {
+    DriveGate::new(GateParams {
+        engage: AutoEngage::Toggle,
+        ..GateParams::real_car()
+    })
+    .unwrap()
+}
+
+const NONE: [i32; 6] = [0; 6];
+
+/// Pad messages at 50 Hz with fresh command and sensors, from `t0` for `secs`.
+fn feed(g: &mut DriveGate, t0: f64, secs: f64, buttons: &[i32]) -> Mode {
+    let mut t = t0;
+    let mut mode = Mode::Stopped;
+    while t < t0 + secs {
+        g.on_joy(t, JoySource::Pad, &AXES, buttons);
+        g.on_auto_cmd(t, 3.0, 0.0);
+        sensors(g, t);
+        mode = g.step(t).mode;
+        t += 0.02;
+    }
+    mode
+}
+
+#[test]
+fn toggle_press_on_release_stays_press_off() {
+    let mut g = toggle_gate();
+    assert_eq!(feed(&mut g, 0.0, 0.2, &NONE), Mode::Stopped);
+    assert_eq!(feed(&mut g, 0.2, 0.1, &HOLD), Mode::Autonomous);
+    assert_eq!(feed(&mut g, 0.3, 1.0, &NONE), Mode::Autonomous, "released: still on");
+    assert_eq!(feed(&mut g, 1.3, 0.5, &HOLD), Mode::Stopped, "second press: off (held, no re-toggle)");
+    assert_eq!(feed(&mut g, 1.8, 0.5, &NONE), Mode::Stopped);
+}
+
+#[test]
+fn toggle_cancelled_by_human_and_by_any_stop() {
+    let mut g = toggle_gate();
+    feed(&mut g, 0.0, 0.1, &HOLD);
+    assert_eq!(feed(&mut g, 0.1, 0.2, &NONE), Mode::Autonomous);
+    assert_eq!(feed(&mut g, 0.3, 0.1, &HUMAN), Mode::Manual);
+    assert_eq!(feed(&mut g, 0.4, 0.2, &NONE), Mode::Stopped, "human cancels the toggle");
+    // on again, then the pad goes silent: stop, and it stays off when the pad comes back
+    feed(&mut g, 0.6, 0.1, &HOLD);
+    assert_eq!(feed(&mut g, 0.7, 0.1, &NONE), Mode::Autonomous);
+    g.on_auto_cmd(1.5, 3.0, 0.0);
+    sensors(&mut g, 1.5);
+    assert_eq!(g.step(1.5).reason, Some(StopReason::JoystickLost));
+    assert_eq!(feed(&mut g, 1.6, 0.2, &NONE), Mode::Stopped, "a stop clears the toggle");
+    // on again, then the command goes stale: stop, stays off
+    feed(&mut g, 2.0, 0.1, &HOLD);
+    assert_eq!(feed(&mut g, 2.1, 0.1, &NONE), Mode::Autonomous);
+    g.on_joy(2.6, JoySource::Pad, &AXES, &NONE);
+    sensors(&mut g, 2.6);
+    assert_eq!(g.step(2.6).reason, Some(StopReason::AutoCommandStale));
+    assert_eq!(feed(&mut g, 2.7, 0.2, &NONE), Mode::Stopped);
+}

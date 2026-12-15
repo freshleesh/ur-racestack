@@ -9,7 +9,7 @@ ROS_DOMAIN_ID 78); ours runs next to it in the car image, nothing of the native 
 | 2D lidar | Hokuyo UST, 192.168.0.10 (PC 192.168.0.100, enp86s0), `laser` x 0.27 z 0.11 | SOSLAB GL-5 |
 | IMU | the VESC's (`/vesc/sensors/imu`, frame `vesc_imu` = base_link: x forward, z up from the 12-15 bags; the native tf's yaw +90 is wrong). A Lord MicroStrain is plugged in (ttyACM1) but its mount is unknown: not used | MicroStrain |
 | VESC | 60_MK6_HP, stock firmware 6.5, no arbiter | 6.06 + ELRS arbiter |
-| Manual / deadman | laptop Xbox pad -> `/joy` (`laptop_joy.sh`), drive gate LB = manual, RB = auto | ELRS radio |
+| Manual / deadman | laptop Xbox pad -> `/joy` (`laptop_joy.sh`), drive gate LB held = manual, RB press toggles autodrive | ELRS radio |
 | Steering | servo 0.56 + 1.2135 x rad, +-0.27 rad (servo 0.232..0.888) | -0.72, 0.463 |
 | speed_to_erpm | 3520 (native 3200 read 1.10x the pose; old tyres, re-check with nuc14's tyres) | 4675 |
 | wheelbase | 0.33 | 0.325 |

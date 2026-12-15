@@ -6,7 +6,7 @@
 //!
 //!     cargo run --release -p unicorn-locest --bin locreplay -- <bag> <curves.npz> [--set name=value ...] [--csv out.csv]
 //!         [--simple] (= est.two false, wheel_cur, sig_vk 0.1, gate0 0.6, gate_end 0.3: the launch file's `simple`)
-//!         [--min-range 0.3] [--max-range 12]
+//!         [--min-range 0.3] [--max-range 12] [--imu-topic /imu/data_raw] [--imu-frame imu_link]
 
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
@@ -74,6 +74,9 @@ fn main() {
     }
     eprintln!("curves {:?} m, field {}x{} ({:.2} s)", f.lengths().iter().map(|l| (l * 10.0).round() / 10.0).collect::<Vec<_>>(), f.w, f.h, t_load.elapsed().as_secs_f64());
     // static TF
+    // --imu-topic / --imu-frame (car11: /vesc/sensors/imu, vesc_imu)
+    let imu_topic = get("--imu-topic").unwrap_or("/imu/data_raw".into());
+    let imu_frame = get("--imu-frame").unwrap_or("imu_link".into());
     let (mut laser, mut rz) = (None, None);
     bag::for_each(Path::new(&a[0]), &["/tf_static"], |_, _, m| {
         let Some(mut c) = Cdr::new(m) else { return };
@@ -84,18 +87,22 @@ fn main() {
             if parent == "base_link" && (child == "laser" || child == "gl5_laser") {
                 laser = Some([t[0], t[1], (2.0 * (q[3] * q[2] + q[0] * q[1])).atan2(1.0 - 2.0 * (q[1] * q[1] + q[2] * q[2]))]);
             }
-            if parent == "base_link" && child == "imu_link" {
+            if parent == "base_link" && child == imu_frame.as_str() {
                 let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
                 rz = Some([2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)]);
             }
         }
     })
     .unwrap();
-    let (laser, rz) = (laser.expect("no laser TF"), rz.expect("no imu_link TF"));
+    let (laser, rz) = (laser.expect("no laser TF"), rz.expect("no base_link -> imu frame TF (--imu-frame)"));
+    // --imu-flip: the gyro's z the other way round (checks an IMU mounted upside down / a wrong TF)
+    let rz = if a.iter().any(|x| x == "--imu-flip") { rz.map(|v| -v) } else { rz };
+    // --laser-flip: the scan mirrored (a lidar mounted upside down)
+    let laser_flip = a.iter().any(|x| x == "--laser-flip");
     eprintln!("laser {laser:?}, imu z row {rz:?}");
     // the data in log-time order (values with header stamps, as the node)
     let mut evs: Vec<(f64, Ev)> = vec![];
-    bag::for_each(Path::new(&a[0]), &["/scan", "/imu/data_raw", "/vesc/odom", "/vesc/sensors/core", "/car_state/odom"], |tp, tl, m| {
+    bag::for_each(Path::new(&a[0]), &["/scan", imu_topic.as_str(), "/vesc/odom", "/vesc/sensors/core", "/car_state/odom"], |tp, tl, m| {
         let Some(mut c) = Cdr::new(m) else { return };
         let Some(ts) = c.header() else { return };
         match tp {
@@ -107,9 +114,10 @@ fn main() {
                 }
                 let n = c.u32().unwrap_or(0) as usize;
                 let ranges: Vec<f32> = (0..n).filter_map(|_| c.take(4).map(|b| f32::from_le_bytes(b.try_into().unwrap()))).collect();
+                let (amin, ainc) = if laser_flip { (-amin, -ainc) } else { (amin, ainc) };
                 evs.push((tl, Ev::Scan(Scan { t0: ts, dt_beam: tinc, angle_min: amin, angle_inc: ainc, ranges })));
             }
-            "/imu/data_raw" => {
+            t if t == imu_topic => {
                 c.f64s(13);
                 if let Some(w) = c.f64s(3) {
                     evs.push((tl, Ev::Imu(ts, [w[0], w[1], w[2]])));

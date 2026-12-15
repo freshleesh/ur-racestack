@@ -3,7 +3,8 @@
 //! `unicorn_tools::stack_master::simple_mux` keeps the original behaviour for comparison.
 //! This gate differs on purpose (see `docs/reports/unicorn-safety.md`):
 //!
-//! - On the real car autodrive runs only while its button is held, and needs a live joystick.
+//! - On the real car autodrive runs only while its button is held (or, [`AutoEngage::Toggle`],
+//!   from one press to the next), and needs a live joystick.
 //! - Every output is finite and within limits; a non-finite input stops the car.
 //! - Timeouts use the time a message was received, on a clock the caller supplies, so a wrong
 //!   or future stamp cannot keep a command alive.
@@ -11,7 +12,8 @@
 //!   the time-to-collision stop; with that stop enabled, missing or stale sensors stop any mode.
 //!
 //! The state is decided from scratch in each [`DriveGate::step`], so no input can latch motion
-//! except the explicit simulator-only [`AutoEngage::Latch`] mode.
+//! except the simulator-only [`AutoEngage::Latch`] mode and [`AutoEngage::Toggle`], whose toggle
+//! any stop clears.
 
 pub mod compare;
 
@@ -30,6 +32,11 @@ pub enum AutoEngage {
     /// the arbiter's state is fresh (`joy_timeout`) and its mode is auto. Manual driving and the
     /// stop happen in the controller's firmware, which also drops the computer's commands then.
     Arbiter,
+    /// Real car with a pad (UNICORN car11, 2026-12-15): a press of the auto button turns autodrive
+    /// on, the next press turns it off. The human button cancels it; so does every stop (pad lost or
+    /// silent, stale or bad command, stale sensors, time-to-collision): after a stop autodrive needs
+    /// a new press. Unlike `Latch`, the pad must stay alive the whole time.
+    Toggle,
 }
 
 /// Arbiter mode that lets autodrive through (`AutoEngage::Arbiter`).
@@ -193,6 +200,8 @@ pub struct DriveGate {
     use_keyboard: bool,
     joy: Option<JoyState>,
     latched_auto: bool,
+    /// `Toggle`: the auto button's state in the previous pad message (presses are rising edges).
+    auto_was_pressed: bool,
     auto_cmd: Option<(f64, f64, f64)>,
     scan: Option<(f64, LaserScan)>,
     odom: Option<(f64, f64)>,
@@ -230,6 +239,7 @@ impl DriveGate {
             use_keyboard: false,
             joy: None,
             latched_auto: false,
+            auto_was_pressed: false,
             auto_cmd: None,
             scan: None,
             odom: None,
@@ -244,6 +254,7 @@ impl DriveGate {
             self.use_keyboard = use_keyboard;
             self.joy = None;
             self.latched_auto = false;
+            self.auto_was_pressed = false;
         }
     }
 
@@ -274,7 +285,15 @@ impl DriveGate {
             steering,
             valid,
         });
-        if human {
+        if self.params.engage == AutoEngage::Toggle {
+            let press = auto && !self.auto_was_pressed;
+            self.auto_was_pressed = auto;
+            if human {
+                self.latched_auto = false;
+            } else if press {
+                self.latched_auto = !self.latched_auto;
+            }
+        } else if human {
             self.latched_auto = false;
         } else if auto {
             self.latched_auto = true;
@@ -306,6 +325,23 @@ impl DriveGate {
 
     /// Decides this tick's command from current inputs only.
     pub fn step(&mut self, now: f64) -> GateOutput {
+        let out = self.step_inner(now);
+        // Toggle: any stop other than "not engaged" ends autodrive; it needs a new press.
+        if self.params.engage == AutoEngage::Toggle
+            && out.mode == Mode::Stopped
+            && out.reason != Some(StopReason::NotEngaged)
+        {
+            self.latched_auto = false;
+        }
+        out
+    }
+
+    /// `AutoEngage::Toggle`: whether autodrive is toggled on (for status displays).
+    pub fn auto_toggled(&self) -> bool {
+        self.latched_auto
+    }
+
+    fn step_inner(&mut self, now: f64) -> GateOutput {
         let out = self.select(now);
         if out.mode == Mode::Autonomous && !self.auto_sensors_fresh(now) {
             return GateOutput::stopped(StopReason::SensorsStale);
@@ -359,6 +395,12 @@ impl DriveGate {
             }
             // The simulator has no radio to lose; `joy_alive` is not required.
             AutoEngage::Latch => self.latched_auto,
+            AutoEngage::Toggle => {
+                if !joy_alive {
+                    return GateOutput::stopped(StopReason::JoystickLost);
+                }
+                self.latched_auto
+            }
             AutoEngage::Arbiter => unreachable!("handled above"),
         };
         if !engaged {
