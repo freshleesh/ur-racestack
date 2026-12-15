@@ -43,3 +43,7 @@ required-features = ["bag"]
 [[bin]]
 name = "hwtest"
 required-features = ["bag"]
+
+[[bin]]
+name = "arbdump"
+required-features = ["bag"]

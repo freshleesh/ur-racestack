@@ -4,6 +4,8 @@
 //!
 //! what:
 //!   rates    topic rates and jitter (lidar, IMU, pose, VESC, commands), scan stamp age
+//!   (RC / manual driving: the steps are taken from the servo output in /vesc/arbiter/state, lateral from the IMU;
+//!   no localization needed for steer, accel, lateral --imu, rates, health)
 //!   steer    steering step delay: each step of the steering command (|step| >= --min-step 0.05 rad, command steady
 //!            0.3 s before and 0.6 s after) -> dead time until the IMU yaw rate moves 10 % of its change, and the
 //!            63 % time; also when the servo command (/vesc/commands/servo/position) followed. mean ± std
@@ -31,6 +33,7 @@ struct D {
     wheel: Vec<(f64, f64)>,
     core: Vec<(f64, [f64; 5])>, // temp_fet, temp_motor, current_motor, current_input, voltage_input
     scan: Vec<(f64, f64)>,      // log time, header stamp
+    arb: Vec<(f64, i16, f64)>,  // /vesc/arbiter/state: log time, mode (1 manual, 2 auto here), servo output (0..1)
     rates: std::collections::BTreeMap<String, Vec<f64>>,
     rot: Option<[[f64; 3]; 3]>, // base <- imu
 }
@@ -50,7 +53,7 @@ fn mv(r: &[[f64; 3]; 3], v: &[f64; 3]) -> [f64; 3] {
 
 fn read(bag_path: &Path) -> D {
     let mut d = D::default();
-    let watch = ["/scan", "/imu/data", "/imu/data_raw", "/car_state/odom", "/vesc/odom", "/vesc/sensors/core", "/vesc/ackermann_cmd", "/vesc/high_level/ackermann_cmd", "/vesc/commands/servo/position", "/vesc/commands/motor/speed", "/tf_static", "/ff/debug", "/behavior_strategy"];
+    let watch = ["/scan", "/imu/data", "/imu/data_raw", "/car_state/odom", "/vesc/odom", "/vesc/sensors/core", "/vesc/ackermann_cmd", "/vesc/high_level/ackermann_cmd", "/vesc/commands/servo/position", "/vesc/commands/motor/speed", "/tf_static", "/ff/debug", "/behavior_strategy", "/vesc/arbiter/state"];
     bag::for_each(bag_path, &watch, |tp, t, m| {
         d.rates.entry(tp.to_string()).or_default().push(t);
         let Some(mut c) = Cdr::new(m) else { return };
@@ -103,6 +106,14 @@ fn read(bag_path: &Path) -> D {
                     d.cmd.push((t, st, sp));
                 } else {
                     d.hcmd.push((t, st, sp));
+                }
+            }
+            "/vesc/arbiter/state" => {
+                c.layout();
+                let n = c.u32().unwrap_or(0) as usize;
+                let v: Vec<i16> = (0..n).filter_map(|_| c.i16()).collect();
+                if v.len() >= 2 {
+                    d.arb.push((t, v[0], f64::from(v[1]) / 1000.0));
                 }
             }
             "/vesc/commands/servo/position" => {
@@ -216,6 +227,112 @@ fn steer(d: &D, min_step: f64) {
         let (m, s) = mean_std(&servo_lag);
         println!("     of which command -> servo command {m:.0} ± {s:.0} ms (drive gate + ackermann_to_vesc)");
     }
+}
+
+/// Steering steps on the servo output the VESC reports (/vesc/arbiter/state): RC (manual) and scripted (auto) alike.
+/// A step: the servo moves >= `min_step` within 60 ms, steady (±0.015) 0.3 s before and 0.6 s after. Time zero = the
+/// first report of the move; the report's own USB latency is in the result (the same on both cars with the same VESC).
+fn steer_servo(d: &D, min_step: f64) {
+    println!("== steering step delay, from the servo output (/vesc/arbiter/state)");
+    let imu = base_imu(d);
+    let a = &d.arb;
+    if a.len() < 10 || imu.len() < 10 {
+        println!("  no /vesc/arbiter/state or /imu/data");
+        return;
+    }
+    let speed_at = |t: f64| -> f64 {
+        let i = d.wheel.partition_point(|x| x.0 <= t);
+        if i == 0 { 0.0 } else { d.wheel[i - 1].1 }
+    };
+    let steady = |t0: f64, t1: f64| -> Option<f64> {
+        let v: Vec<f64> = a.iter().filter(|x| x.0 >= t0 && x.0 <= t1).map(|x| x.2).collect();
+        if v.len() < 3 {
+            return None;
+        }
+        let (lo, hi) = (v.iter().copied().fold(f64::INFINITY, f64::min), v.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+        (hi - lo <= 0.03).then(|| 0.5 * (lo + hi))
+    };
+    let w_mean = |t0: f64, t1: f64| {
+        let v: Vec<f64> = imu.iter().filter(|x| x.0 >= t0 && x.0 <= t1).map(|x| x.1).collect();
+        mean_std(&v)
+    };
+    let (mut dead, mut t63) = (vec![], vec![]);
+    let mut next_ok = f64::NEG_INFINITY;
+    let t_first = a[0].0;
+    for i in 1..a.len() {
+        let t = a[i].0;
+        if t < next_ok || (a[i].2 - a[i - 1].2).abs() < 0.005 {
+            continue;
+        }
+        // the move: from the last steady value before t to where it settles within 60 ms
+        let Some(s0) = steady(t - 0.3, t - 1e-6) else { continue };
+        let Some(j) = (i..a.len()).find(|&j| a[j].0 > t + 0.06) else { break };
+        let Some(s1) = steady(a[j].0, a[j].0 + 0.6) else { continue };
+        if (s1 - s0).abs() < min_step {
+            continue;
+        }
+        next_ok = t + 0.9;
+        let v = speed_at(t);
+        let (w0, sd0) = w_mean(t - 0.3, t);
+        let (wf, _) = w_mean(t + 0.4, t + 0.8);
+        let dw = wf - w0;
+        if dw.abs() < (3.0 * sd0).max(0.05) || v.abs() < 0.3 {
+            println!("  t {:7.2}: servo {s0:.3} -> {s1:.3} at {v:.1} m/s: yaw rate barely changed ({dw:+.3} rad/s) - standing / too slow?", t - t_first);
+            continue;
+        }
+        let cross = |frac: f64| imu.iter().filter(|x| x.0 >= t && x.0 <= t + 0.8).find(|x| (x.1 - w0) / dw >= frac).map(|x| x.0 - t);
+        let (Some(da), Some(db)) = (cross(0.1), cross(0.63)) else { continue };
+        let mode = a[i].1;
+        println!(
+            "  t {:7.2}: servo {s0:.3} -> {s1:.3} ({}) at {v:.1} m/s: yaw rate {w0:+.2} -> {wf:+.2} rad/s, dead time {:.0} ms, 63 % at {:.0} ms",
+            t - t_first,
+            match mode { 1 => "manual", 2 => "auto", _ => "mode ?" },
+            da * 1e3,
+            db * 1e3
+        );
+        dead.push(da * 1e3);
+        t63.push(db * 1e3);
+    }
+    let ((dm, ds), (tm, ts)) = (mean_std(&dead), mean_std(&t63));
+    println!("  => {} steps: dead time {dm:.0} ± {ds:.0} ms, 63 % time {tm:.0} ± {ts:.0} ms (servo output report -> IMU yaw rate)", dead.len());
+}
+
+/// Lateral acceleration without the pose: IMU a_y (base_link) and yaw rate, wheel speed, per 1 s window of steady
+/// steering (servo output ±0.015) while turning.
+fn lateral_imu(d: &D) {
+    println!("== lateral acceleration from the IMU (no localization needed)");
+    let r = d.rot.unwrap_or([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]);
+    let imu: Vec<(f64, f64, f64)> = d.imu.iter().map(|(t, w, a)| (*t, mv(&r, w)[2], mv(&r, a)[1])).collect();
+    if imu.len() < 100 {
+        println!("  no /imu/data");
+        return;
+    }
+    let (t_start, t_end) = (imu[0].0, imu[imu.len() - 1].0);
+    let mut rows = vec![];
+    let mut t0 = t_start;
+    while t0 + 1.0 <= t_end {
+        let w: Vec<&(f64, f64, f64)> = imu.iter().filter(|x| x.0 >= t0 && x.0 < t0 + 1.0).collect();
+        let (yr, yrs) = mean_std(&w.iter().map(|x| x.1).collect::<Vec<_>>());
+        let (ay, _) = mean_std(&w.iter().map(|x| x.2).collect::<Vec<_>>());
+        let v: Vec<f64> = d.wheel.iter().filter(|x| x.0 >= t0 && x.0 < t0 + 1.0).map(|x| x.1).collect();
+        let sv: Vec<f64> = d.arb.iter().filter(|x| x.0 >= t0 && x.0 < t0 + 1.0).map(|x| x.2).collect();
+        let steady_servo = sv.is_empty() || sv.iter().copied().fold(f64::NEG_INFINITY, f64::max) - sv.iter().copied().fold(f64::INFINITY, f64::min) <= 0.03;
+        let (vw, _) = mean_std(&v);
+        if yr.abs() > 0.3 && yrs < 0.25 * yr.abs() && steady_servo && vw > 0.3 {
+            rows.push((t0 - t_start, vw, yr, ay, mean_std(&sv).0));
+        }
+        t0 += 0.5;
+    }
+    if rows.is_empty() {
+        println!("  no steady turning window (yaw rate > 0.3 rad/s steady for 1 s, steady servo)");
+        return;
+    }
+    for (t, v, yr, ay, sv) in &rows {
+        println!("  t {t:6.1} s: servo {sv:.3}, wheel {v:.2} m/s, yaw rate {yr:+.2} rad/s, IMU a_y {ay:+.2} m/s^2 (wheel·r {:+.2})", v * yr);
+    }
+    let best = rows.iter().map(|r| r.3.abs()).fold(0.0, f64::max);
+    println!("  => highest a_y held for 1 s (IMU): {best:.2} m/s^2. Sliding shows as a_y no longer rising while the speed");
+    println!("     rises, and wheel·r above a_y (the wheels turn faster than the car moves).");
 }
 
 fn smooth(v: &[(f64, f64)], win: f64) -> Vec<(f64, f64)> {
@@ -469,7 +586,7 @@ fn health(d: &D) {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
-        eprintln!("usage: hwtest <bag> <rates|steer|accel|lateral|laps|latency|odom|health|all> [--min-step 0.05] [--radius R] [--slip 0.15]");
+        eprintln!("usage: hwtest <bag> <rates|steer|accel|lateral|laps|latency|odom|health|all> [--min-step 0.05] [--min-servo 0.04] [--radius R] [--slip 0.15] [--imu]");
         std::process::exit(2);
     }
     let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).and_then(|v| v.parse::<f64>().ok());
@@ -483,13 +600,19 @@ fn main() {
         rates(&d);
     }
     if all || what == "steer" {
-        steer(&d, get("--min-step").unwrap_or(0.05));
+        if !d.cmd.iter().all(|c| c.1 == 0.0 && c.2 == 0.0) {
+            steer(&d, get("--min-step").unwrap_or(0.05));
+        }
+        steer_servo(&d, get("--min-servo").unwrap_or(0.04));
     }
     if all || what == "accel" {
         accel(&d);
     }
     if all || what == "lateral" {
-        lateral(&d, get("--radius"), get("--slip").unwrap_or(0.15));
+        if d.pose.len() > 50 && !a.iter().any(|x| x == "--imu") {
+            lateral(&d, get("--radius"), get("--slip").unwrap_or(0.15));
+        }
+        lateral_imu(&d);
     }
     if all || what == "laps" {
         laps(&d);
