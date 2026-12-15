@@ -717,6 +717,27 @@ fn health(d: &D) {
     }
 }
 
+/// dump: per --dt slot from --from to --to [s from the first IMU sample]: IMU in its own frame (a_x a_y a_z, w_z, 
+/// slot means), wheel speed, motor current, speed / steering command, servo.
+fn dump(d: &D, from: f64, to: f64, dt: f64) {
+    let Some(t0) = d.imu.first().map(|x| x.0) else { return };
+    let last = |v: &[(f64, f64)], t: f64| v.iter().rev().find(|x| x.0 <= t).map_or(f64::NAN, |x| x.1);
+    let cur: Vec<(f64, f64)> = d.core.iter().map(|c| (c.0, c.1[2])).collect();
+    let csp: Vec<(f64, f64)> = d.cmd.iter().map(|c| (c.0, c.2)).collect();
+    let srv: Vec<(f64, f64)> = d.arb.iter().map(|c| (c.0, c.2)).collect();
+    println!("     t    imu_ax  imu_ay  imu_az   imu_wz | wheel  current  cmd_v  servo");
+    let mut t = t0 + from;
+    while t < (t0 + to).min(d.imu.last().unwrap().0) {
+        let v: Vec<_> = d.imu.iter().filter(|x| x.0 >= t && x.0 < t + dt).collect();
+        if !v.is_empty() {
+            let n = v.len() as f64;
+            let m = |f: &dyn Fn(&&(f64, [f64; 3], [f64; 3])) -> f64| v.iter().map(f).sum::<f64>() / n;
+            println!("  {:6.2}  {:+6.2}  {:+6.2}  {:+6.2}  {:+6.2} | {:5.2}  {:+6.1}  {:5.2}  {:.3}", t - t0, m(&|x| x.2[0]), m(&|x| x.2[1]), m(&|x| x.2[2]), m(&|x| x.1[2]), last(&d.wheel, t + dt), last(&cur, t + dt), last(&csp, t + dt), last(&srv, t + dt));
+        }
+        t += dt;
+    }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
@@ -748,6 +769,10 @@ fn main() {
     }
     let what = a[1].as_str();
     let all = what == "all";
+    if what == "dump" {
+        dump(&d, get("--from").unwrap_or(0.0), get("--to").unwrap_or(1e9), get("--dt").unwrap_or(0.05));
+        return;
+    }
     if all || what == "rates" {
         rates(&d);
     }
