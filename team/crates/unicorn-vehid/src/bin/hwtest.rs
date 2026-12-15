@@ -10,6 +10,8 @@
 //!            0.3 s before and 0.6 s after) -> dead time until the IMU yaw rate moves 10 % of its change, and the
 //!            63 % time; also when the servo command (/vesc/commands/servo/position) followed. mean ± std
 //!   accel    longitudinal: IMU a_x in base_link (50 ms mean) max / min, from the wheel speed too; current, voltage
+//!   runs     each straight run (wheel speed > 0.3 m/s): peak a_x up / down, top speed, current plateau (VESC current
+//!            limit), duty cycle (battery), RC throttle range, erpm
 //!   lateral  circle runs: per 1 s window v (pose), yaw rate, a_y = v·r, R = v / r; per speed plateau of the command;
 //!            the slip point = R grows more than --slip 15 % over the slowest plateau's R (--radius R to use instead)
 //!   laps     lap times from /car_state/odom (start line where the car first drives), mean ± std (first lap left out)
@@ -31,9 +33,10 @@ struct D {
     imu: Vec<(f64, [f64; 3], [f64; 3])>, // stamp-free: log time, angular velocity, linear acceleration (IMU frame)
     pose: Vec<(f64, f64, [f64; 3])>,     // log time, header stamp, x y yaw
     wheel: Vec<(f64, f64)>,
-    core: Vec<(f64, [f64; 5])>, // temp_fet, temp_motor, current_motor, current_input, voltage_input
+    core: Vec<(f64, [f64; 7])>, // temp_fet, temp_motor, current_motor, current_input, voltage_input, duty_cycle, erpm
     scan: Vec<(f64, f64)>,      // log time, header stamp
     arb: Vec<(f64, i16, f64)>,  // /vesc/arbiter/state: log time, mode (1 manual, 2 auto here), servo output (0..1)
+    rc: Vec<(f64, f64, f64)>,   // /vesc/arbiter/state: log time, rc steer, rc throttle (-1..1)
     rates: std::collections::BTreeMap<String, Vec<f64>>,
     rot: Option<[[f64; 3]; 3]>, // base <- imu
 }
@@ -96,7 +99,7 @@ fn read(bag_path: &Path) -> D {
             "/vesc/sensors/core" => {
                 c.header();
                 if let Some(v) = c.f64s(11) {
-                    d.core.push((t, [v[0], v[1], v[2], v[3], v[8]]));
+                    d.core.push((t, [v[0], v[1], v[2], v[3], v[8], v[6], v[7]]));
                 }
             }
             "/vesc/ackermann_cmd" | "/vesc/high_level/ackermann_cmd" => {
@@ -114,6 +117,9 @@ fn read(bag_path: &Path) -> D {
                 let v: Vec<i16> = (0..n).filter_map(|_| c.i16()).collect();
                 if v.len() >= 2 {
                     d.arb.push((t, v[0], f64::from(v[1]) / 1000.0));
+                }
+                if v.len() >= 4 {
+                    d.rc.push((t, f64::from(v[2]) / 1000.0, f64::from(v[3]) / 1000.0));
                 }
             }
             "/vesc/commands/servo/position" => {
@@ -333,6 +339,91 @@ fn lateral_imu(d: &D) {
     let best = rows.iter().map(|r| r.3.abs()).fold(0.0, f64::max);
     println!("  => highest a_y held for 1 s (IMU): {best:.2} m/s^2. Sliding shows as a_y no longer rising while the speed");
     println!("     rises, and wheel·r above a_y (the wheels turn faster than the car moves).");
+}
+
+/// Straight-line runs (wheel speed above 0.3 m/s), one line each: peak acceleration / deceleration (IMU, 200 ms
+/// mean), top speed, and what limited it: motor current flat at its peak (VESC current limit), duty cycle near 1
+/// (battery voltage), the RC throttle at its end, the erpm.
+fn runs(d: &D) {
+    println!("== runs (wheel speed > 0.3 m/s)");
+    let imu = base_imu(d);
+    let ax2 = smooth(&imu.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>(), 0.2);
+    let w = &d.wheel;
+    if w.is_empty() {
+        println!("  no /vesc/odom");
+        return;
+    }
+    let t0 = w[0].0;
+    let mut segs: Vec<(f64, f64)> = vec![];
+    let mut start: Option<f64> = None;
+    for i in 0..w.len() {
+        let moving = w[i].1.abs() > 0.3;
+        match (moving, start) {
+            (true, None) => start = Some(w[i].0),
+            (false, Some(s0)) => {
+                if w[i].0 - s0 > 0.5 {
+                    segs.push((s0 - 0.3, w[i].0 + 0.5));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    if let Some(s0) = start {
+        segs.push((s0 - 0.3, w[w.len() - 1].0));
+    }
+    for (k, &(a, b)) in segs.iter().enumerate() {
+        let inr = |t: f64| t >= a && t <= b;
+        // phases: full throttle (RC > 0.9 or, without RC data, accelerating) / full brake while still rolling forward
+        let rc_at = |t: f64| d.rc.iter().rev().find(|r| r.0 <= t).map(|r| r.2);
+        let w_at = |t: f64| w.iter().rev().find(|x| x.0 <= t).map_or(0.0, |x| x.1);
+        let in_acc = |t: f64| inr(t) && w_at(t) > -0.1 && rc_at(t).is_none_or(|r| r > 0.9);
+        let in_brk = |t: f64| inr(t) && w_at(t) > 0.5 && rc_at(t).is_none_or(|r| r < -0.9);
+        let acc: Vec<f64> = ax2.iter().filter(|x| in_acc(x.0)).map(|x| x.1).collect();
+        let brk: Vec<f64> = ax2.iter().filter(|x| in_brk(x.0)).map(|x| x.1).collect();
+        let axs: Vec<f64> = vec![acc.iter().copied().fold(f64::NEG_INFINITY, f64::max), brk.iter().copied().fold(f64::INFINITY, f64::min)];
+        // mean over the phase from the wheel (slip shows as wheel > IMU) and the IMU
+        let phase_mean = |f: &dyn Fn(f64) -> bool| {
+            let ws: Vec<&(f64, f64)> = w.iter().filter(|x| f(x.0)).collect();
+            let im: Vec<f64> = imu.iter().filter(|x| f(x.0)).map(|x| x.2).collect();
+            let wm = if ws.len() > 2 { (ws[ws.len() - 1].1 - ws[0].1) / (ws[ws.len() - 1].0 - ws[0].0).max(1e-3) } else { f64::NAN };
+            (wm, mean_std(&im).0, ws.first().map_or(0.0, |x| x.0), ws.last().map_or(0.0, |x| x.0))
+        };
+        let (wa, ia, a0, a1) = phase_mean(&in_acc);
+        let (wb, ib, b0, b1) = phase_mean(&in_brk);
+        let ibrk = d.core.iter().filter(|c| in_brk(c.0)).map(|c| c.1[2]).fold(f64::INFINITY, f64::min);
+        let vmax = w.iter().filter(|x| inr(x.0)).map(|x| x.1).fold(f64::NEG_INFINITY, f64::max);
+        let core: Vec<&(f64, [f64; 7])> = d.core.iter().filter(|c| inr(c.0)).collect();
+        let cur: Vec<f64> = core.iter().map(|c| c.1[2]).collect();
+        let (imax, imin) = (cur.iter().copied().fold(f64::NEG_INFINITY, f64::max), cur.iter().copied().fold(f64::INFINITY, f64::min));
+        // time the current sat within 3 % of its peak: a plateau = a current limit
+        let dtc = 0.02;
+        let at_max = cur.iter().filter(|&&c| c > 0.97 * imax && imax > 5.0).count() as f64 * dtc;
+        let at_min = cur.iter().filter(|&&c| c < 0.97 * imin && imin < -5.0).count() as f64 * dtc;
+        let duty = core.iter().map(|c| c.1[5].abs()).fold(0.0, f64::max);
+        let erpm = core.iter().map(|c| c.1[6].abs()).fold(0.0, f64::max);
+        let vmin = core.iter().map(|c| c.1[4]).fold(f64::INFINITY, f64::min);
+        let rc: Vec<&(f64, f64, f64)> = d.rc.iter().filter(|r| inr(r.0)).collect();
+        let (thr_max, thr_min) = (rc.iter().map(|r| r.2).fold(f64::NEG_INFINITY, f64::max), rc.iter().map(|r| r.2).fold(f64::INFINITY, f64::min));
+        let thr_full = rc.iter().filter(|r| r.2 > 0.95 * thr_max && thr_max > 0.1).count() as f64 * 0.02;
+        let mode = d.arb.iter().find(|x| inr(x.0)).map_or(0, |x| x.1);
+        if acc.len() > 5 || brk.len() > 5 {
+            println!(
+                "      full throttle {:.2} s: IMU a_x mean {ia:+.2}, wheel {wa:+.2} m/s^2 | full brake {:.2} s: IMU a_x mean {ib:+.2}, wheel {wb:+.2} m/s^2, brake current down to {ibrk:+.0} A",
+                a1 - a0,
+                b1 - b0
+            );
+        }
+        println!(
+            "  run {} ({:.1}-{:.1} s, {}): a_x max {:+.2} / min {:+.2} m/s^2 (200 ms, throttle / brake phases), top {vmax:.2} m/s | current {imax:+.0} A ({at_max:.2} s within 3 %) / {imin:+.0} A ({at_min:.2} s) | duty max {duty:.2}, erpm max {erpm:.0}, battery min {vmin:.2} V | RC throttle {thr_min:+.2}..{thr_max:+.2} ({thr_full:.2} s at its top)",
+            k + 1,
+            a - t0,
+            b - t0,
+            match mode { 1 => "manual", 2 => "auto", _ => "?" },
+            axs[0],
+            axs[1]
+        );
+    }
 }
 
 fn smooth(v: &[(f64, f64)], win: f64) -> Vec<(f64, f64)> {
@@ -607,6 +698,9 @@ fn main() {
     }
     if all || what == "accel" {
         accel(&d);
+    }
+    if all || what == "runs" {
+        runs(&d);
     }
     if all || what == "lateral" {
         if d.pose.len() > 50 && !a.iter().any(|x| x == "--imu") {
