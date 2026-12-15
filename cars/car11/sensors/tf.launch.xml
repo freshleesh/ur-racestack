@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<!-- car11 static TFs. laser: from the native stack (stack_master/config/CAR/static_transforms.yaml: x 0.27, z 0.11).
+     vesc_imu: the native tf says yaw +90 deg, but the 12-15 launch / brake bags say the VESC IMU's x is the car's forward
+     (a_x +7 with the wheels speeding up) and z is up (+9.8): identity. base_link = rear axle (native convention). -->
+<launch>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_laser" args="--x 0.27 --y 0.0 --z 0.11 --frame-id base_link --child-frame-id laser"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_vesc_imu" args="--frame-id base_link --child-frame-id vesc_imu"/>
+</launch>

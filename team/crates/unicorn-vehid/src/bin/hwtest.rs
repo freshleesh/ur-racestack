@@ -679,6 +679,17 @@ fn odom(d: &D) {
             segs.push(e);
         }
     }
+    // all driving (curves too; a rear-axle base_link moves at the wheel speed there as well)
+    let (mut pd, mut wd) = (0.0, 0.0);
+    for i in 1..p.len() {
+        if w_at(p[i].0) > 0.5 {
+            pd += (p[i].2[0] - p[i - 1].2[0]).hypot(p[i].2[1] - p[i - 1].2[1]);
+            wd += w_at(p[i].0) * (p[i].0 - p[i - 1].0);
+        }
+    }
+    if pd > 1.0 {
+        println!("  all driving above 0.5 m/s: pose {pd:.1} m, wheel {wd:.1} m, wheel / pose {:.3}", wd / pd);
+    }
     for s in &segs {
         println!("  t {:6.1} s: pose {:.2} m, wheel {:.2} m, wheel / pose {:.3}", s.0 - p[0].0, s.1, s.2, s.2 / s.1);
     }

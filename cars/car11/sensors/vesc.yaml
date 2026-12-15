@@ -1,0 +1,24 @@
+# car11 VESC (60_MK6_HP, stock firmware 6.5, no arbiter), loaded after stack_master/config/CAR/vehicle_config.yaml.
+# Gains from the car's native stack (~/ur-pit/vehicle-overrides.yaml): servo = 0.56 + 1.2135 * steering (left +),
+# steering capped at +-0.27 rad as the native stack does (servo 0.232..0.888, both ends seen in its bags).
+# speed_to_erpm: native 3200 reads 1.10x the KISS pose distance (bags 1797315413, 1797315898, old tyres) -> 3520.
+#   The tyres were changed to nuc14's on 12-15 20:00: re-check (hwtest <bag> odom) after the first localized laps.
+/vesc/vesc_driver_node:
+  ros__parameters:
+    servo_max: 0.888
+    servo_min: 0.232
+    speed_max: 40000.0
+    speed_min: -40000.0
+/vesc/ackermann_to_vesc_node:
+  ros__parameters:
+    speed_to_erpm_gain: 3520.0
+    speed_to_erpm_offset: 0.0
+    steering_angle_to_servo_gain: 1.2135
+    steering_angle_to_servo_offset: 0.56
+/vesc/vesc_to_odom_node:
+  ros__parameters:
+    speed_to_erpm_gain: 3520.0
+    speed_to_erpm_offset: 0.0
+    steering_angle_to_servo_gain: 1.2135
+    steering_angle_to_servo_offset: 0.56
+    wheelbase: 0.33
