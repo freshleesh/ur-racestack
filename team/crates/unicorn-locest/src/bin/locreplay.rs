@@ -1,19 +1,18 @@
-//! locest on a bag, as the node runs it (locest_ros/node.py): gyro bias from the still start, start from the
-//! recorded /car_state/odom (the Python node's output) once the bias is known, prediction at every IMU sample
-//! (/imu/data_raw rotated by base_link -> imu_link; LO speed in two-stage mode 1; motor-current wheel correction from
-//! /vesc/sensors/core), scan updates when the IMU reaches the scan's last beam. Compares the pose with the recorded
-//! /car_state/odom at the same IMU stamps.
+//! locest on a bag, through the same `Pipeline` the node runs: gyro bias from the still start, start from the
+//! recorded /car_state/odom once the bias is known, prediction at every IMU sample (rotated by base_link -> imu_link),
+//! scan updates when the IMU reaches the scan's last beam. Compares the pose with the recorded /car_state/odom at the
+//! same IMU stamps.
 //!
 //!     cargo run --release -p unicorn-locest --bin locreplay -- <bag> <curves.npz> [--set name=value ...] [--csv out.csv]
-//!         [--simple] (= est.two false, wheel_cur, sig_vk 0.1, gate0 0.6, gate_end 0.3: the launch file's `simple`)
+//!         [--trace out.txt] (every pose after every IMU sample as f64 bits: two builds compared bit for bit)
 //!         [--min-range 0.3] [--max-range 12] [--imu-topic /imu/data_raw] [--imu-frame imu_link]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
-use unicorn_locest::estimator::{Scan, Val};
-use unicorn_locest::{CurveField, Estimator, Params};
+use unicorn_locest::deskew::Scan;
+use unicorn_locest::{CurveField, Params, Pipeline, Val};
 use unicorn_vehid::bag::{self, Cdr};
 
 enum Ev {
@@ -27,20 +26,14 @@ enum Ev {
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 2 {
-        eprintln!("usage: locreplay <bag> <curves.npz> [--set name=value ...] [--simple] [--csv out.csv]");
+        eprintln!("usage: locreplay <bag> <curves.npz> [--set name=value ...] [--csv out.csv] [--trace out.txt]");
         std::process::exit(2);
     }
     let get = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).cloned();
     let mut p = Params::default();
     // the launch file's settings
-    p.min_range = get("--min-range").map_or(0.3, |v| v.parse().unwrap());
-    p.max_range = get("--max-range").map_or(12.0, |v| v.parse().unwrap());
-    p.min_inlier = 0.0;
-    if a.iter().any(|x| x == "--simple") {
-        for (k, v) in [("two", Val::B(false)), ("wheel_cur", Val::B(true)), ("sig_vk", Val::F(0.1)), ("gate0", Val::F(0.6)), ("gate_end", Val::F(0.3))] {
-            p.set(k, v).unwrap();
-        }
-    }
+    p.scan.min_range = get("--min-range").map_or(0.3, |v| v.parse().unwrap());
+    p.scan.max_range = get("--max-range").map_or(12.0, |v| v.parse().unwrap());
     for (i, x) in a.iter().enumerate() {
         if x == "--set" {
             let (k, v) = a[i + 1].split_once('=').unwrap();
@@ -178,74 +171,30 @@ fn main() {
     }
     let refs: HashMap<i64, [f64; 3]> = evs.iter().filter_map(|e| if let Ev::Ref(t, x) = &e.1 { Some(((t * 1e6).round() as i64, *x)) } else { None }).collect();
     let first_ref: Vec<(f64, [f64; 3])> = evs.iter().filter_map(|e| if let Ev::Ref(t, x) = &e.1 { Some((*t, *x)) } else { None }).collect();
-    let bias_s = 1.0;
-    let mut odom: VecDeque<(f64, f64)> = VecDeque::new();
-    let mut still: VecDeque<(f64, f64)> = VecDeque::new();
-    let mut scans: VecDeque<Scan> = VecDeque::new();
-    let (mut bias, mut i_motor, mut est): (Option<f64>, Option<f64>, Option<Estimator>) = (None, None, None);
-    let v_at = |o: &VecDeque<(f64, f64)>, t: f64| -> f64 {
-        if o.is_empty() {
-            return 0.0;
-        }
-        let n = o.len();
-        if t <= o[0].0 {
-            return o[0].1;
-        }
-        if t >= o[n - 1].0 {
-            return o[n - 1].1;
-        }
-        let i = o.partition_point(|x| x.0 <= t);
-        let (p0, p1) = (o[i - 1], o[i]);
-        p0.1 + (p1.1 - p0.1) * (t - p0.0) / (p1.0 - p0.0)
-    };
+    let mut pl = Pipeline::new(f.clone(), p, 1.0);
+    (pl.laser, pl.rz) = (Some(laser), Some(rz));
     let (mut dpos, mut dyaw): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
     let mut csv = String::from("t,x,y,yaw,ref_x,ref_y,ref_yaw\n");
     let (mut upd_time, mut n_upd) = (0.0f64, 0usize);
     let mut fits: Vec<f64> = vec![];
     let mut upd_moving: Vec<f64> = vec![];
     let mut t_start: Option<f64> = None;
+    // --trace: every pose after every IMU sample as raw f64 bits (bit-exact comparison of two builds)
+    let trace_path = get("--trace");
+    let mut trace = String::new();
     for (_, ev) in evs {
         match ev {
-            Ev::Odom(t, v) => {
-                odom.push_back((t, v));
-                if odom.len() > 400 {
-                    odom.pop_front();
-                }
-            }
-            Ev::Core(i) => i_motor = Some(i),
+            Ev::Odom(t, v) => pl.on_wheel(t, v),
+            Ev::Core(i) => pl.on_motor_current(i),
             Ev::Ref(..) => {}
-            Ev::Scan(s) => {
-                scans.push_back(s);
-                if scans.len() > 20 {
-                    scans.pop_front();
-                }
-            }
+            Ev::Scan(s) => pl.on_scan(s),
             Ev::Imu(t, w3) => {
-                let w = rz[0] * w3[0] + rz[1] * w3[1] + rz[2] * w3[2];
-                let mut v = v_at(&odom, t);
-                let Some(e) = est.as_mut() else {
-                    if v.abs() < 0.02 {
-                        still.push_back((t, w));
-                        if still.len() > 2000 {
-                            still.pop_front();
-                        }
-                        if still.back().unwrap().0 - still.front().unwrap().0 >= bias_s {
-                            let mut ws: Vec<f64> = still.iter().filter(|q| q.0 > t - bias_s).map(|q| q.1).collect();
-                            ws.sort_by(f64::total_cmp);
-                            let m = ws.len();
-                            bias = Some(if m % 2 == 1 { ws[m / 2] } else { 0.5 * (ws[m / 2 - 1] + ws[m / 2]) });
-                        }
-                    } else {
-                        still.clear();
-                    }
-                    // start from the Python node's first pose after the bias (as init_from)
-                    if let Some(b) = bias {
+                let Some(st) = pl.on_imu(t, w3) else {
+                    // start from the recorded node's first pose after the bias (as init_from)
+                    if let (None, Some(b)) = (pl.est.as_ref(), pl.bias) {
                         if let Some(&(tr, x0)) = first_ref.iter().find(|r| r.0 >= t) {
                             if tr - t < 0.05 {
-                                let mut e = Estimator::new(f.clone(), laser, x0, p.clone());
-                                e.b = b;
-                                scans.clear();
-                                est = Some(e);
+                                pl.start(x0).unwrap();
                                 t_start = Some(t);
                                 eprintln!("started at {:.2} s from the recorded pose {x0:?}, gyro bias {:+.3} deg/s", t - first_ref[0].0, b.to_degrees());
                             }
@@ -253,32 +202,21 @@ fn main() {
                     }
                     continue;
                 };
-                if e.p.two && e.p.two_odo == 1 {
-                    if let Some(ts) = e.twost.as_ref() {
-                        v = ts.lo_speed();
+                for u in &st.updates {
+                    upd_time += u.secs;
+                    if st.v.abs() > 0.5 {
+                        upd_moving.push(u.secs * 1e3);
                     }
-                }
-                e.predict(t, w, v, i_motor);
-                while let Some(s) = scans.front() {
-                    if s.t_ref(e.p.scan_dt) > t {
-                        break;
-                    }
-                    let s = scans.pop_front().unwrap();
-                    let c0 = Instant::now();
-                    e.update(&s);
-                    upd_time += c0.elapsed().as_secs_f64();
-                    if v.abs() > 0.5 {
-                        upd_moving.push(c0.elapsed().as_secs_f64() * 1e3);
-                    }
-                    if let Some(ts) = e.twost.as_ref() {
-                        if ts.fit.is_finite() {
-                            fits.push(ts.fit);
-                        }
+                    if u.fit.is_finite() {
+                        fits.push(u.fit);
                     }
                     n_upd += 1;
                 }
+                let (x, pm) = (st.x, st.pm);
+                if trace_path.is_some() {
+                    trace.push_str(&format!("{:016x} {:016x} {:016x} {:016x} {:016x} {:016x} {:016x}\n", t.to_bits(), x[0].to_bits(), x[1].to_bits(), x[2].to_bits(), pm[0][0].to_bits(), pm[1][1].to_bits(), pm[2][2].to_bits()));
+                }
                 if let Some(r) = refs.get(&((t * 1e6).round() as i64)) {
-                    let x = e.x;
                     if t - t_start.unwrap() > 1.0 {
                         dpos.push((x[0] - r[0]).hypot(x[1] - r[1]));
                         dyaw.push(unicorn_locest::wrap(x[2] - r[2]).abs().to_degrees());
@@ -287,6 +225,9 @@ fn main() {
                 }
             }
         }
+    }
+    if let Some(pth) = trace_path {
+        std::fs::write(pth, trace).unwrap();
     }
     let pct = |v: &mut Vec<f64>, q: f64| {
         v.sort_by(f64::total_cmp);
