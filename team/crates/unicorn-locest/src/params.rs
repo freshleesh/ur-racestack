@@ -41,13 +41,16 @@ pub struct ScanParams {
 /// The motion between two scans (③'s prior).
 #[derive(Debug, Clone)]
 pub struct OdoParams {
-    /// speed source: 0 wheel, 1 the lidar odometry's own speed over its last 0.1 s
+    /// speed source: 0 wheel, 1 the lidar odometry's own speed over its last 0.1 s, 2 that + the integrated forward
+    /// acceleration, 3 an outside speed hint (e.g. the speed command)
     pub mode: i64,
-    /// speed noise in mode 1 [m/s / sqrt(s)]
+    /// speed noise in modes 1-3 [m/s / sqrt(s)]
     pub pred_sig: f64,
     /// yaw rate noise [rad/s / sqrt(s)]: sig_w0 + sig_wk |w|
     pub sig_w0: f64,
     pub sig_wk: f64,
+    /// mode 3: the hint only while |yaw rate| <= this [rad/s] (straights), else mode 1
+    pub hint_wmax: f64,
 }
 
 /// ③ lidar odometry.
@@ -140,7 +143,7 @@ impl Default for Params {
         Self {
             predict: PredictParams { sig_v0: 0.03, sig_vk: 0.02, sig_lat0: 0.05, sig_latk: 0.03, sig_w0: 0.03, sig_wk: 0.03, p0_pos: 0.05, p0_yaw: 1.0, wheel_cur: true, wheel_c0: -0.038, wheel_cp: 0.0032, wheel_cn: 0.0034 },
             scan: ScanParams { min_range: 0.15, max_range: 12.0, beam_step: 4, deskew: true, use_scan: true, scan_dt: 0.0 },
-            odo: OdoParams { mode: 1, pred_sig: 0.5, sig_w0: 0.012, sig_wk: 0.005 },
+            odo: OdoParams { mode: 1, pred_sig: 0.5, sig_w0: 0.012, sig_wk: 0.005, hint_wmax: 1e9 },
             lo: LoParams {
                 sub_t: 5.0,
                 sub_l: 7.0,
@@ -239,14 +242,15 @@ impl Params {
             // motion between scans
             "two_odo" => {
                 let m = f as i64;
-                if m != 0 && m != 1 {
-                    return Err(format!("{name} {m}: 0 (wheel) or 1 (lidar odometry); the Python's modes 2 / 3 are not ported"));
+                if !(0..=3).contains(&m) {
+                    return Err(format!("{name} {m}: 0 wheel, 1 lidar odometry, 2 lidar odometry + accelerometer, 3 speed hint"));
                 }
                 od.mode = m;
             }
             "two_pred_sig" => od.pred_sig = f,
             "odo_sig_w0" => od.sig_w0 = f,
             "odo_sig_wk" => od.sig_wk = f,
+            "two_hint_wmax" => od.hint_wmax = f,
             // ③ lidar odometry
             "two_sub_T" | "two_sub_t" => lo.sub_t = f,
             "two_sub_L" | "two_sub_l" => lo.sub_l = f,

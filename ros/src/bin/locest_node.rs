@@ -67,6 +67,7 @@ impl State {
             if let Some((_, _, _, q)) = self.imu_frame.as_deref().and_then(find) {
                 let [x, y, z, w] = q;
                 self.pl.rz = Some([2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)]);
+                self.pl.rx = Some([1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w)]);
             }
         }
         msg
@@ -384,7 +385,8 @@ fn main() -> NodeResult {
             st.resolve_mounts(&base);
             let t = convert::stamp_secs(&m.header.stamp);
             let a = &m.angular_velocity;
-            let Some(out) = st.pl.on_imu(t, [a.x, a.y, a.z]) else { return };
+            let l = &m.linear_acceleration;
+            let Some(out) = st.pl.on_imu(t, [a.x, a.y, a.z], Some([l.x, l.y, l.z])) else { return };
             for u in &out.updates {
                 st.t_upd.push_back(u.secs);
                 if st.t_upd.len() > 200 {

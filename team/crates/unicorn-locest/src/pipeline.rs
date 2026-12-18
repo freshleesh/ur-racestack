@@ -80,6 +80,9 @@ pub struct Step {
     /// the speed used (wheel or lidar odometry) and the yaw rate without bias
     pub v: f64,
     pub w: f64,
+    /// forward acceleration without bias (NaN without one) and the speed hint (NaN without one)
+    pub a: f64,
+    pub h: f64,
     pub updates: Vec<Update>,
 }
 
@@ -90,10 +93,16 @@ pub struct Pipeline {
     /// the lidar's mount in base_link (x, y, yaw); the IMU's z row in base_link
     pub laser: Option<Pose>,
     pub rz: Option<[f64; 3]>,
-    /// gyro bias [rad/s], known after bias_s of standing still
+    /// the IMU's x row in base_link (forward acceleration), optional
+    pub rx: Option<[f64; 3]>,
+    /// gyro bias [rad/s], known after bias_s of standing still; forward acceleration bias [m/s²] from the same time
     pub bias: Option<f64>,
+    pub accel_bias: Option<f64>,
     pub bias_s: f64,
-    still: Vec<(f64, f64)>,
+    /// (t, yaw rate, forward acceleration) while standing
+    still: Vec<(f64, f64, f64)>,
+    /// (t, speed hint), the last 400
+    hint: Vec<(f64, f64)>,
     /// (t, wheel speed), the last 400
     wheel: Vec<(f64, f64)>,
     i_motor: Option<f64>,
@@ -103,7 +112,7 @@ pub struct Pipeline {
 
 impl Pipeline {
     pub fn new(f: Arc<CurveField>, p: Params, bias_s: f64) -> Self {
-        Self { p, f, est: None, laser: None, rz: None, bias: None, bias_s, still: vec![], wheel: vec![], i_motor: None, scans: Default::default() }
+        Self { p, f, est: None, laser: None, rz: None, rx: None, bias: None, accel_bias: None, bias_s, still: vec![], hint: vec![], wheel: vec![], i_motor: None, scans: Default::default() }
     }
 
     /// `est.<name>` on the parameters and the running estimate (from its next step).
@@ -121,6 +130,14 @@ impl Pipeline {
         self.wheel.push((t, v));
         if self.wheel.len() > 400 {
             self.wheel.remove(0);
+        }
+    }
+
+    /// An outside speed hint (two_odo 3), e.g. the commanded speed.
+    pub fn on_speed_hint(&mut self, t: f64, v: f64) {
+        self.hint.push((t, v));
+        if self.hint.len() > 400 {
+            self.hint.remove(0);
         }
     }
 
@@ -150,13 +167,14 @@ impl Pipeline {
         Ok(())
     }
 
-    /// The gyro bias: median yaw rate over the last bias_s while the wheels stand (|v| < 0.02 m/s).
-    fn track_bias(&mut self, t: f64, w: f64, v: f64) {
+    /// The gyro bias: median yaw rate over the last bias_s while the wheels stand (|v| < 0.02 m/s); the same for the
+    /// forward acceleration.
+    fn track_bias(&mut self, t: f64, w: f64, a: f64, v: f64) {
         if v.abs() >= 0.02 {
             self.still.clear();
             return;
         }
-        self.still.push((t, w));
+        self.still.push((t, w, a));
         if self.still.len() > 2000 {
             self.still.remove(0);
         }
@@ -165,24 +183,34 @@ impl Pipeline {
             ws.sort_by(f64::total_cmp);
             let n = ws.len();
             self.bias = Some(if n % 2 == 1 { ws[n / 2] } else { 0.5 * (ws[n / 2 - 1] + ws[n / 2]) });
+            let mut as_: Vec<f64> = self.still.iter().filter(|q| q.0 > t - self.bias_s && q.2.is_finite()).map(|q| q.2).collect();
+            as_.sort_by(f64::total_cmp);
+            self.accel_bias = as_.get(as_.len() / 2).copied();
         }
     }
 
-    /// An IMU sample (angular velocity in the IMU frame). None before the mounts are known or before the start.
-    pub fn on_imu(&mut self, t: f64, gyro: [f64; 3]) -> Option<Step> {
+    /// An IMU sample (angular velocity and, optionally, linear acceleration in the IMU frame). None before the mounts
+    /// are known or before the start.
+    pub fn on_imu(&mut self, t: f64, gyro: [f64; 3], accel: Option<[f64; 3]>) -> Option<Step> {
         let (Some(_), Some(rz)) = (self.laser, self.rz) else { return None };
         let w = rz[0] * gyro[0] + rz[1] * gyro[1] + rz[2] * gyro[2];
+        let ax = match (self.rx, accel) {
+            (Some(rx), Some(a)) => rx[0] * a[0] + rx[1] * a[1] + rx[2] * a[2],
+            _ => f64::NAN,
+        };
         let mut v = self.wheel_at(t);
+        let h = if self.hint.is_empty() { f64::NAN } else { interp_by(self.hint.len(), |i| self.hint[i].0, |i| self.hint[i].1, t) };
         let Some(e) = self.est.as_mut() else {
-            self.track_bias(t, w, v);
+            self.track_bias(t, w, ax, v);
             return None;
         };
-        if e.p.odo.mode == 1 {
+        if e.p.odo.mode != 0 {
             if let Some(ts) = e.twost.as_ref() {
                 v = ts.lo_speed(); // no wheel: prediction and published speed = the lidar odometry's
             }
         }
-        e.predict(t, w, v, self.i_motor);
+        let a = ax - self.accel_bias.unwrap_or(f64::NAN);
+        e.predict(t, w, v, self.i_motor, a, h);
         let mut updates = vec![];
         while let Some(sc) = self.scans.front() {
             if sc.t_ref(e.p.scan.scan_dt) > t {
@@ -195,6 +223,6 @@ impl Pipeline {
             let ts = e.twost.as_ref();
             updates.push(Update { ok, secs, fit: ts.map_or(f64::NAN, |ts| ts.fit), diag: ts.filter(|_| ok).map(ScanDiag::of) });
         }
-        Some(Step { x: e.x, pm: e.pm, v, w: w - e.b, updates })
+        Some(Step { x: e.x, pm: e.pm, v, w: w - e.b, a, h, updates })
     }
 }

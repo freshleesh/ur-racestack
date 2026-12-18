@@ -5,6 +5,8 @@
 //!
 //!     cargo run --release -p unicorn-locest --bin locreplay -- <bag> <curves.npz> [--set name=value ...] [--csv out.csv]
 //!         [--trace out.txt] (every pose after every IMU sample as f64 bits: two builds compared bit for bit)
+//!         [--hint cmd | --hint-plan wp.csv] (speed hint for two_odo 3: /vesc/high_level/ackermann_cmd speed, or the
+//!         planned speed of the nearest waypoint "x,y,v" to the recorded pose)
 //!         [--diag out.csv] (per scan: what pins the position along / across the car, see pipeline::ScanDiag)
 //!         [--min-range 0.3] [--max-range 12] [--imu-topic /imu/data_raw] [--imu-frame imu_link]
 
@@ -17,7 +19,8 @@ use unicorn_locest::{CurveField, Params, Pipeline, Val};
 use unicorn_vehid::bag::{self, Cdr};
 
 enum Ev {
-    Imu(f64, [f64; 3]),
+    Imu(f64, [f64; 3], Option<[f64; 3]>),
+    Hint(f64, f64),
     Odom(f64, f64),
     Core(f64),
     Scan(Scan),
@@ -71,7 +74,7 @@ fn main() {
     // --imu-topic / --imu-frame (car11: /vesc/sensors/imu, vesc_imu)
     let imu_topic = get("--imu-topic").unwrap_or("/imu/data_raw".into());
     let imu_frame = get("--imu-frame").unwrap_or("imu_link".into());
-    let (mut laser, mut rz) = (None, None);
+    let (mut laser, mut rz, mut rx) = (None, None, None);
     bag::for_each(Path::new(&a[0]), &["/tf_static"], |_, _, m| {
         let Some(mut c) = Cdr::new(m) else { return };
         let n = c.u32().unwrap_or(0);
@@ -84,6 +87,7 @@ fn main() {
             if parent == "base_link" && child == imu_frame.as_str() {
                 let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
                 rz = Some([2.0 * (x * z - y * w), 2.0 * (y * z + x * w), 1.0 - 2.0 * (x * x + y * y)]);
+                rx = Some([1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - z * w), 2.0 * (x * z + y * w)]);
             }
         }
     })
@@ -96,7 +100,18 @@ fn main() {
     eprintln!("laser {laser:?}, imu z row {rz:?}");
     // the data in log-time order (values with header stamps, as the node)
     let mut evs: Vec<(f64, Ev)> = vec![];
-    bag::for_each(Path::new(&a[0]), &["/scan", imu_topic.as_str(), "/vesc/odom", "/vesc/sensors/core", "/car_state/odom"], |tp, tl, m| {
+    let hint_cmd = get("--hint").is_some_and(|h| h == "cmd");
+    let plan: Vec<[f64; 3]> = get("--hint-plan").map_or(vec![], |f| {
+        std::fs::read_to_string(f).unwrap().lines().filter_map(|l| {
+            let v: Vec<f64> = l.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        }).collect()
+    });
+    let mut topics = vec!["/scan", imu_topic.as_str(), "/vesc/odom", "/vesc/sensors/core", "/car_state/odom"];
+    if hint_cmd {
+        topics.push("/vesc/high_level/ackermann_cmd");
+    }
+    bag::for_each(Path::new(&a[0]), &topics, |tp, tl, m| {
         let Some(mut c) = Cdr::new(m) else { return };
         let Some(ts) = c.header() else { return };
         match tp {
@@ -114,7 +129,15 @@ fn main() {
             t if t == imu_topic => {
                 c.f64s(13);
                 if let Some(w) = c.f64s(3) {
-                    evs.push((tl, Ev::Imu(ts, [w[0], w[1], w[2]])));
+                    c.f64s(9);
+                    let acc = c.f64s(3).map(|v| [v[0], v[1], v[2]]);
+                    evs.push((tl, Ev::Imu(ts, [w[0], w[1], w[2]], acc)));
+                }
+            }
+            "/vesc/high_level/ackermann_cmd" => {
+                let g = |c: &mut Cdr| c.take(4).map(|b| f64::from(f32::from_le_bytes(b.try_into().unwrap())));
+                if let (Some(_), Some(_), Some(v)) = (g(&mut c), g(&mut c), g(&mut c)) {
+                    evs.push((tl, Ev::Hint(ts, v)));
                 }
             }
             "/vesc/sensors/core" => {
@@ -133,6 +156,9 @@ fn main() {
                 } else {
                     let yaw = (2.0 * (q[6] * q[5] + q[3] * q[4])).atan2(1.0 - 2.0 * (q[4] * q[4] + q[5] * q[5]));
                     evs.push((tl, Ev::Ref(ts, [q[0], q[1], yaw])));
+                    if let Some(w) = plan.iter().min_by(|a, b| (a[0] - q[0]).hypot(a[1] - q[1]).total_cmp(&(b[0] - q[0]).hypot(b[1] - q[1]))) {
+                        evs.push((tl, Ev::Hint(ts, w[2])));
+                    }
                 }
             }
         }
@@ -144,7 +170,8 @@ fn main() {
         let (mut rows, mut meta, mut rng) = (vec![], vec![], vec![]);
         for (_, e) in &evs {
             match e {
-                Ev::Imu(t, w) => rows.extend([0.0, *t, w[0], w[1], w[2]]),
+                Ev::Imu(t, w, _) => rows.extend([0.0, *t, w[0], w[1], w[2]]),
+                Ev::Hint(..) => {}
                 Ev::Odom(t, v) => rows.extend([1.0, *t, *v, 0.0, 0.0]),
                 Ev::Core(i) => rows.extend([2.0, 0.0, *i, 0.0, 0.0]),
                 Ev::Scan(sc) => {
@@ -173,7 +200,7 @@ fn main() {
     let refs: HashMap<i64, [f64; 3]> = evs.iter().filter_map(|e| if let Ev::Ref(t, x) = &e.1 { Some(((t * 1e6).round() as i64, *x)) } else { None }).collect();
     let first_ref: Vec<(f64, [f64; 3])> = evs.iter().filter_map(|e| if let Ev::Ref(t, x) = &e.1 { Some((*t, *x)) } else { None }).collect();
     let mut pl = Pipeline::new(f.clone(), p, 1.0);
-    (pl.laser, pl.rz) = (Some(laser), Some(rz));
+    (pl.laser, pl.rz, pl.rx) = (Some(laser), Some(rz), rx);
     let (mut dpos, mut dyaw): (Vec<f64>, Vec<f64>) = (vec![], vec![]);
     let mut csv = String::from("t,x,y,yaw,ref_x,ref_y,ref_yaw\n");
     let (mut upd_time, mut n_upd) = (0.0f64, 0usize);
@@ -184,15 +211,16 @@ fn main() {
     let trace_path = get("--trace");
     let mut trace = String::new();
     let diag_path = get("--diag");
-    let mut diag = String::from("t,x,y,yaw,v,v_wheel,w,icp_along,icp_across,prior_along,prior_across,icp_used,match_along,match_across,match_used,dT_along,dT_across,fit\n");
+    let mut diag = String::from("t,x,y,yaw,v,v_wheel,w,icp_along,icp_across,prior_along,prior_across,icp_used,match_along,match_across,match_used,dT_along,dT_across,fit,a,h\n");
     for (_, ev) in evs {
         match ev {
             Ev::Odom(t, v) => pl.on_wheel(t, v),
             Ev::Core(i) => pl.on_motor_current(i),
             Ev::Ref(..) => {}
             Ev::Scan(s) => pl.on_scan(s),
-            Ev::Imu(t, w3) => {
-                let Some(st) = pl.on_imu(t, w3) else {
+            Ev::Hint(t, v) => pl.on_speed_hint(t, v),
+            Ev::Imu(t, w3, a3) => {
+                let Some(st) = pl.on_imu(t, w3, a3) else {
                     // start from the recorded node's first pose after the bias (as init_from)
                     if let (None, Some(b)) = (pl.est.as_ref(), pl.bias) {
                         if let Some(&(tr, x0)) = first_ref.iter().find(|r| r.0 >= t) {
@@ -208,8 +236,8 @@ fn main() {
                 for u in st.updates.iter().filter(|_| diag_path.is_some()) {
                     if let Some(d) = u.diag {
                         diag.push_str(&format!(
-                            "{t:.4},{:.4},{:.4},{:.5},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{},{:.5},{:.5},{},{:.5},{:.5},{:.3}\n",
-                            st.x[0], st.x[1], st.x[2], st.v, pl.wheel_at(t), st.w, d.icp_along, d.icp_across, d.prior_along, d.prior_across, d.icp_used, d.match_along, d.match_across, d.match_used, d.dt_along, d.dt_across, u.fit
+                            "{t:.4},{:.4},{:.4},{:.5},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{},{:.5},{:.5},{},{:.5},{:.5},{:.3},{:.4},{:.4}\n",
+                            st.x[0], st.x[1], st.x[2], st.v, pl.wheel_at(t), st.w, d.icp_along, d.icp_across, d.prior_along, d.prior_across, d.icp_used, d.match_along, d.match_across, d.match_used, d.dt_along, d.dt_across, u.fit, st.a, st.h
                         ));
                     }
                 }

@@ -34,8 +34,8 @@ pub struct Inputs<'a> {
     pub p: &'a Params,
     pub f: &'a CurveField,
     pub laser: &'a Pose,
-    /// (t, raw yaw rate, speed) of every prediction
-    pub raw: &'a [(f64, f64, f64)],
+    /// the inputs of every prediction
+    pub raw: &'a [crate::estimator::Raw],
     /// gyro bias
     pub b: f64,
 }
@@ -67,17 +67,54 @@ impl TwoStage {
         (c * (x1[0] - x0[0]) + s * (x1[1] - x0[1])) / (t1 - t0)
     }
 
-    /// Motion ta -> tb (in the frame at ta) and its covariance: the recorded yaw rates (bias removed) integrated with
-    /// the recorded speeds (two_odo 0) or the lidar odometry's speed (two_odo 1), at every recorded sample between.
+    /// Motion ta -> tb (in the frame at ta) and its covariance: the recorded yaw rates (bias removed) integrated with a
+    /// speed, at every recorded sample between. Speed by two_odo: 0 the recorded (wheel) speed, 1 the lidar odometry's
+    /// own speed (constant), 2 that speed plus the integrated forward acceleration since the middle of its 0.1 s window,
+    /// 3 the recorded speed hint.
     fn odo(&self, inp: &Inputs, ta: f64, tb: f64) -> (Pose, M3) {
         let (p, raw) = (inp.p, inp.raw);
         let n = raw.len();
-        let at = |t: f64, k: fn(&(f64, f64, f64)) -> f64| interp_by(n, |i| raw[i].0, |i| k(&raw[i]), t);
+        let at = |t: f64, k: fn(&crate::estimator::Raw) -> f64| interp_by(n, |i| raw[i].t, |i| k(&raw[i]), t);
         let mut ts = vec![ta];
-        ts.extend(raw.iter().map(|r| r.0).filter(|&t| t > ta && t < tb));
+        ts.extend(raw.iter().map(|r| r.t).filter(|&t| t > ta && t < tb));
         ts.push(tb);
-        let ws: Vec<f64> = ts.iter().map(|&t| at(t, |r| r.1) - inp.b).collect();
-        let vs: Vec<f64> = if p.odo.mode == 1 { vec![self.lo_speed(); ts.len()] } else { ts.iter().map(|&t| at(t, |r| r.2)).collect() };
+        let ws: Vec<f64> = ts.iter().map(|&t| at(t, |r| r.w) - inp.b).collect();
+        let vs: Vec<f64> = match p.odo.mode {
+            1 => vec![self.lo_speed(); ts.len()],
+            2 => {
+                // v_lo refers to the middle of its window; integrate a from there over the recorded samples
+                let t_mid = self.vhist.first().map_or(ta, |h| 0.5 * (h.0 + self.vhist[self.vhist.len() - 1].0));
+                let acc = |t: f64| {
+                    let a = at(t, |r| r.a);
+                    if a.is_finite() { a } else { 0.0 }
+                };
+                let mut knots = vec![t_mid];
+                knots.extend(raw.iter().map(|r| r.t).filter(|&t| t > t_mid && t < ta));
+                knots.extend(ts.iter().copied());
+                let mut v = self.lo_speed();
+                let mut out = Vec::with_capacity(ts.len());
+                for k in 0..knots.len() {
+                    if k > 0 {
+                        let dt = knots[k] - knots[k - 1];
+                        if dt > 0.0 {
+                            v += 0.5 * (acc(knots[k - 1]) + acc(knots[k])) * dt;
+                        }
+                    }
+                    if knots[k] >= ta {
+                        out.push(v);
+                    }
+                }
+                out.truncate(ts.len());
+                out
+            }
+            3 => {
+                // the hint only on straights (|mean yaw rate| <= hint_wmax), else the lidar odometry's own speed
+                let w_mean = ws.iter().sum::<f64>() / ws.len() as f64;
+                let lo = self.lo_speed();
+                ts.iter().map(|&t| at(t, |r| r.h)).map(|h| if h.is_finite() && w_mean.abs() <= p.odo.hint_wmax { h } else { lo }).collect()
+            }
+            _ => ts.iter().map(|&t| at(t, |r| r.v)).collect(),
+        };
         let pr = &p.predict;
         let mut d = [0.0f64; 3];
         let mut cm = [[0.0; 3]; 3];
@@ -87,7 +124,7 @@ impl TwoStage {
                 continue;
             }
             let (v, w) = (vs[k], ws[k]);
-            let sv = if p.odo.mode == 1 { p.odo.pred_sig } else { pr.sig_v0 + pr.sig_vk * v.abs() };
+            let sv = if p.odo.mode != 0 { p.odo.pred_sig } else { pr.sig_v0 + pr.sig_vk * v.abs() };
             let sd = [sv * sv, (pr.sig_lat0 + pr.sig_latk * v.abs()).powi(2), (p.odo.sig_w0 + p.odo.sig_wk * w.abs()).powi(2)];
             let dd = predict::step(d[2], v, w, dt, sd, &mut cm);
             d = [d[0] + dd[0], d[1] + dd[1], d[2] + dd[2]];

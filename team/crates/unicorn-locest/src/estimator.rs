@@ -8,6 +8,17 @@ use crate::twostage::{Inputs, TwoStage};
 use crate::{compose, diag, inverse, predict, wrap, Pose, M3};
 use std::sync::Arc;
 
+/// One prediction's inputs, kept for the two-stage odometry: time, raw yaw rate, speed used, forward acceleration
+/// (bias removed; NaN without one) and an outside speed hint (e.g. the speed command; NaN without one).
+#[derive(Debug, Clone, Copy)]
+pub struct Raw {
+    pub t: f64,
+    pub w: f64,
+    pub v: f64,
+    pub a: f64,
+    pub h: f64,
+}
+
 pub struct Estimator {
     pub f: Arc<CurveField>,
     pub p: Params,
@@ -21,8 +32,8 @@ pub struct Estimator {
     /// gyro bias [rad/s]
     pub b: f64,
     pub hist: History,
-    /// (t, raw yaw rate, speed) of each prediction, for the two-stage odometry
-    pub raw: Vec<(f64, f64, f64)>,
+    /// the inputs of each prediction, for the two-stage odometry
+    pub raw: Vec<Raw>,
     pub twost: Option<TwoStage>,
 }
 
@@ -33,8 +44,9 @@ impl Estimator {
         Self { f, p, laser, x: x0, pm, t: None, b, hist: History::default(), raw: vec![], twost: None }
     }
 
-    /// ① One prediction: raw yaw rate about base z (the bias is removed here), speed, motor current (optional).
-    pub fn predict(&mut self, t: f64, w_raw: f64, v: f64, i_motor: Option<f64>) {
+    /// ① One prediction: raw yaw rate about base z (the bias is removed here), speed, motor current (optional), forward
+    /// acceleration without bias and a speed hint (both only recorded for the two-stage odometry; NaN when missing).
+    pub fn predict(&mut self, t: f64, w_raw: f64, v: f64, i_motor: Option<f64>, a: f64, h: f64) {
         let Some(t_prev) = self.t else {
             self.t = Some(t);
             self.hist.push(t, self.x);
@@ -50,15 +62,15 @@ impl Estimator {
             Some(i) if p.wheel_cur => v / (1.0 + p.wheel_c0 + p.wheel_cp * i.max(0.0) + p.wheel_cn * i.min(0.0)),
             _ => v,
         };
-        self.raw.push((t, w_raw, v));
+        self.raw.push(Raw { t, w: w_raw, v, a, h });
         if self.raw.len() > 3000 {
             self.raw.drain(..1000);
         }
         let w = w_raw - self.b;
         let sd = [(p.sig_v0 + p.sig_vk * v.abs()).powi(2), (p.sig_lat0 + p.sig_latk * v.abs()).powi(2), (p.sig_w0 + p.sig_wk * w.abs()).powi(2)];
-        let [x, y, a] = self.x;
-        let d = predict::step(a, v, w, dt, sd, &mut self.pm);
-        self.x = [x + d[0], y + d[1], wrap(a + d[2])];
+        let [x, y, yaw] = self.x;
+        let d = predict::step(yaw, v, w, dt, sd, &mut self.pm);
+        self.x = [x + d[0], y + d[1], wrap(yaw + d[2])];
         self.t = Some(t);
         self.hist.push(t, self.x);
     }
