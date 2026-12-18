@@ -23,6 +23,10 @@ pub struct TwoStage {
     pub last_p: Vec<(f64, f64)>,
     /// per curve match: fraction of submap points within 3 cm of the curves
     pub fit: f64,
+    /// the last curve match and T before its update (diagnostics)
+    pub last_match: Option<(curve_match::Match, Pose)>,
+    /// X_O of the last scan
+    pub xo: Pose,
 }
 
 /// What `TwoStage::scan` needs from the estimator.
@@ -38,7 +42,7 @@ pub struct Inputs<'a> {
 
 impl TwoStage {
     pub fn new(x0_map: Pose) -> Self {
-        Self { lo: LidarOdom::new(), last_t: None, vhist: vec![], x0_map, map: None, n: 0, last_p: vec![], fit: f64::NAN }
+        Self { lo: LidarOdom::new(), last_t: None, vhist: vec![], x0_map, map: None, n: 0, last_p: vec![], fit: f64::NAN, last_match: None, xo: [0.0; 3] }
     }
 
     pub fn last_t(&self) -> Option<f64> {
@@ -105,6 +109,7 @@ impl TwoStage {
         let w_odo = inv(&c).unwrap_or(diag([1e6; 3]));
         let xo = self.lo.add(t, px, py, &d, &w_odo, &p.lo);
         self.last_t = Some(t);
+        self.xo = xo;
         self.vhist.push((t, xo));
         self.vhist.retain(|h| t - h.0 <= 0.1);
         // T from the start pose at the first scan
@@ -120,10 +125,12 @@ impl TwoStage {
             self.last_p = sub.pts.clone();
             if !sub.pts.is_empty() {
                 let m = curve_match::solve(&sub, inp.f, &map.t, &p.curve);
+                let t_before = map.t;
                 if m.used >= p.curve.min_used {
                     self.fit = curve_match::fit(&sub, inp.f, &m.t);
                     map.update(&m, dt, &p.map);
                 }
+                self.last_match = Some((m, t_before));
             }
         }
         let map = self.map.as_ref().unwrap();

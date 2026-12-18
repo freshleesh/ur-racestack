@@ -5,6 +5,7 @@
 //!
 //!     cargo run --release -p unicorn-locest --bin locreplay -- <bag> <curves.npz> [--set name=value ...] [--csv out.csv]
 //!         [--trace out.txt] (every pose after every IMU sample as f64 bits: two builds compared bit for bit)
+//!         [--diag out.csv] (per scan: what pins the position along / across the car, see pipeline::ScanDiag)
 //!         [--min-range 0.3] [--max-range 12] [--imu-topic /imu/data_raw] [--imu-frame imu_link]
 
 use std::collections::HashMap;
@@ -182,6 +183,8 @@ fn main() {
     // --trace: every pose after every IMU sample as raw f64 bits (bit-exact comparison of two builds)
     let trace_path = get("--trace");
     let mut trace = String::new();
+    let diag_path = get("--diag");
+    let mut diag = String::from("t,x,y,yaw,v,v_wheel,w,icp_along,icp_across,prior_along,prior_across,icp_used,match_along,match_across,match_used,dT_along,dT_across,fit\n");
     for (_, ev) in evs {
         match ev {
             Ev::Odom(t, v) => pl.on_wheel(t, v),
@@ -202,6 +205,14 @@ fn main() {
                     }
                     continue;
                 };
+                for u in st.updates.iter().filter(|_| diag_path.is_some()) {
+                    if let Some(d) = u.diag {
+                        diag.push_str(&format!(
+                            "{t:.4},{:.4},{:.4},{:.5},{:.4},{:.4},{:.4},{:.5},{:.5},{:.5},{:.5},{},{:.5},{:.5},{},{:.5},{:.5},{:.3}\n",
+                            st.x[0], st.x[1], st.x[2], st.v, pl.wheel_at(t), st.w, d.icp_along, d.icp_across, d.prior_along, d.prior_across, d.icp_used, d.match_along, d.match_across, d.match_used, d.dt_along, d.dt_across, u.fit
+                        ));
+                    }
+                }
                 for u in &st.updates {
                     upd_time += u.secs;
                     if st.v.abs() > 0.5 {
@@ -225,6 +236,9 @@ fn main() {
                 }
             }
         }
+    }
+    if let Some(pth) = diag_path {
+        std::fs::write(pth, diag).unwrap();
     }
     if let Some(pth) = trace_path {
         std::fs::write(pth, trace).unwrap();

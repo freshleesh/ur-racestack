@@ -33,6 +33,7 @@ impl Submap {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 /// The match: T, the information of the fit (Σ w JᵀJ, scaled to n_eff points), and the number of points used.
 pub struct Match {
     pub t: Pose,

@@ -10,12 +10,66 @@ use crate::{interp_by, Pose};
 use std::sync::Arc;
 use std::time::Instant;
 
-/// One scan update: used or not, how long it took [s], the map fit after it.
+/// One scan update: used or not, how long it took [s], the map fit after it, what constrained it.
 #[derive(Debug, Clone, Copy)]
 pub struct Update {
     pub ok: bool,
     pub secs: f64,
     pub fit: f64,
+    pub diag: Option<ScanDiag>,
+}
+
+/// Per scan, split along / across the car's heading [m]: how well each part pins the position down (1 σ, from its
+/// information with the yaw marginalized; NaN when that part was not used), and what the map match changed.
+#[derive(Debug, Clone, Copy)]
+pub struct ScanDiag {
+    /// the car's heading in O (lidar odometry frame) and in the map
+    pub yaw_o: f64,
+    pub yaw_map: f64,
+    /// ③ the scan against the local map alone, and the motion prior alone
+    pub icp_along: f64,
+    pub icp_across: f64,
+    pub prior_along: f64,
+    pub prior_across: f64,
+    pub icp_used: usize,
+    /// ④ the local map against the curves
+    pub match_along: f64,
+    pub match_across: f64,
+    pub match_used: usize,
+    /// ⑤ the change of T by this scan's update
+    pub dt_along: f64,
+    pub dt_across: f64,
+}
+
+/// 1 σ along u and across it of the (x, y) part of information h, yaw marginalized.
+fn sigma_along(h: &crate::M3, yaw: f64) -> (f64, f64) {
+    let mut a = *h;
+    for i in 0..3 {
+        a[i][i] += 1e-9;
+    }
+    let Some(c) = crate::inv(&a) else { return (f64::NAN, f64::NAN) };
+    let (s, co) = yaw.sin_cos();
+    let q = |ux: f64, uy: f64| (ux * ux * c[0][0] + 2.0 * ux * uy * c[0][1] + uy * uy * c[1][1]).max(0.0).sqrt();
+    (q(co, s), q(-s, co))
+}
+
+impl ScanDiag {
+    fn of(ts: &crate::twostage::TwoStage) -> Self {
+        let yaw_o = ts.xo[2];
+        let yaw_map = crate::wrap(ts.t_map().map_or(0.0, |t| t[2]) + yaw_o);
+        let icp = &ts.lo.last;
+        let (icp_along, icp_across) = if icp.used > 0 { sigma_along(&icp.h, yaw_o) } else { (f64::NAN, f64::NAN) };
+        let (prior_along, prior_across) = sigma_along(&icp.prior, yaw_o);
+        let (mut match_along, mut match_across, mut match_used, mut dt_along, mut dt_across) = (f64::NAN, f64::NAN, 0, 0.0, 0.0);
+        if let (Some((m, t0)), Some(t1)) = (ts.last_match.as_ref(), ts.t_map()) {
+            (match_along, match_across) = sigma_along(&m.h, yaw_map);
+            match_used = m.used;
+            let (s, c) = yaw_map.sin_cos();
+            let (dx, dy) = (t1[0] - t0[0], t1[1] - t0[1]);
+            (dt_along, dt_across) = (c * dx + s * dy, -s * dx + c * dy);
+        }
+        Self { yaw_o, yaw_map, icp_along, icp_across, prior_along, prior_across, icp_used: icp.used, match_along, match_across, match_used, dt_along, dt_across }
+    }
 }
 
 /// The output after an IMU sample.
@@ -81,7 +135,8 @@ impl Pipeline {
         }
     }
 
-    fn wheel_at(&self, t: f64) -> f64 {
+    /// The wheel speed at t (interpolated).
+    pub fn wheel_at(&self, t: f64) -> f64 {
         let o = &self.wheel;
         interp_by(o.len(), |i| o[i].0, |i| o[i].1, t)
     }
@@ -137,7 +192,8 @@ impl Pipeline {
             let c0 = Instant::now();
             let ok = e.update(&sc);
             let secs = c0.elapsed().as_secs_f64();
-            updates.push(Update { ok, secs, fit: e.twost.as_ref().map_or(f64::NAN, |ts| ts.fit) });
+            let ts = e.twost.as_ref();
+            updates.push(Update { ok, secs, fit: ts.map_or(f64::NAN, |ts| ts.fit), diag: ts.filter(|_| ok).map(ScanDiag::of) });
         }
         Some(Step { x: e.x, pm: e.pm, v, w: w - e.b, updates })
     }

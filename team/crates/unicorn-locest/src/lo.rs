@@ -103,8 +103,18 @@ impl LocalMap {
     }
 }
 
+/// The last ICP's normal equations (diagnostics, read-only): data part H (as modelled: n_eff points of sig_pt), the
+/// prior's information W (both in O, about the pose), and the number of scan points used.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct IcpDiag {
+    pub h: M3,
+    pub prior: M3,
+    pub used: usize,
+}
+
 #[derive(Default)]
 pub struct LidarOdom {
+    pub last: IcpDiag,
     /// (t, pose in O, base-frame points), oldest first
     pub frames: Vec<(f64, Pose, Pts)>,
     pub pose: Option<Pose>,
@@ -136,7 +146,8 @@ impl LidarOdom {
             return [0.0; 3];
         };
         let xp = compose(&pose, d_odo);
-        let x = self.icp(&xp, &pose, px, py, w_odo, p);
+        let (x, diag) = self.icp(&xp, &pose, px, py, w_odo, p);
+        self.last = diag;
         self.pose = Some(x);
         if Self::window(p).is_some() {
             if let Some(last) = self.frames.last() {
@@ -152,7 +163,7 @@ impl LidarOdom {
     }
 
     /// ICP from the prediction xp (prev: the previous pose, for rotating the prior into O).
-    fn icp(&self, xp: &Pose, prev: &Pose, px: &[f64], py: &[f64], w_odo: &M3, p: &LoParams) -> Pose {
+    fn icp(&self, xp: &Pose, prev: &Pose, px: &[f64], py: &[f64], w_odo: &M3, p: &LoParams) -> (Pose, IcpDiag) {
         let lm = &self.map;
         let tree = lm.tree.as_ref().unwrap();
         let sel = spread(px.len(), p.npts);
@@ -172,6 +183,7 @@ impl LidarOdom {
         let mut d = vec![0.0; n];
         let mut jn = vec![(0usize, 0.0f64); n];
         let mut x = *xp;
+        let mut diag = IcpDiag { prior: wp, ..Default::default() };
         for it in 0..p.iters {
             let gate = p.gate_end.max(p.gate0 * p.gate_shrink.powi(it as i32));
             let fr = Frame::of(&x);
@@ -203,6 +215,7 @@ impl LidarOdom {
                 ne.add(w, &fr.jacobian(nx, ny, qx[i], qy[i]), d[i]);
             }
             // + the prior
+            (diag.h, diag.used) = (ne.h, nuse);
             let r = [x[0] - xp[0], x[1] - xp[1], wrap(x[2] - xp[2])];
             let wr = mv(&wp, &r);
             let mut a = crate::add(&ne.h, &wp);
@@ -215,6 +228,6 @@ impl LidarOdom {
                 break;
             }
         }
-        x
+        (x, diag)
     }
 }
