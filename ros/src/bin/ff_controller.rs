@@ -11,8 +11,9 @@
 //!      fresh, else the raceline; '' = raceline only), /ilc/kappa (latched [ds, k...]: added to the feed-forward
 //!      while on the raceline).
 //! Out: `drive_topic` (AckermannDriveStamped), /ff/debug (Float64MultiArray: e, e_psi, kappa_ff, kappa_cmd, delta,
-//!      v_cmd, g_eff, s, v, yaw_rate, on raceline 1/0, raceline s, ILC weight 0..1 (1 on the raceline, fading out
-//!      with the offset on a local plan; 2026-12-22)), /ff/target (preview point), /ff/state (JSON, 1 Hz),
+//!      v_cmd, g_eff, s, v, yaw_rate, on raceline 1/0, raceline s, ILC weight 0..1 (1 on the raceline or a plan
+//!      within 5 cm of it, 0 from 15 cm), the plan's offset from the raceline around the car [m]; 2026-12-22),
+//!      /ff/target (preview point), /ff/state (JSON, 1 Hz),
 //!      /ff/raceline (Path, latched).
 //! Safety: pose older than pose_timeout -> stop; off_line_stop (|e| / |e_psi| too large) -> stop, auto_resume once
 //! back on the line and still for resume_hold; `enabled` false -> stop; `resume` true clears a latched stop.
@@ -446,6 +447,7 @@ fn main() -> NodeResult {
                 st.on_global = true;
             }
             let mut s_glob_local = None;
+            let mut plan_off = 0.0;
             if st.on_global {
                 st.ctrl.ilc = if st.use_ilc { st.ilc_table.clone() } else { None };
                 st.ctrl.ilc_s_override = None;
@@ -454,16 +456,27 @@ fn main() -> NodeResult {
                 let pr_g = st.global.project(x, yy, st.ghint);
                 st.ghint = Some(pr_g.i);
                 s_glob_local = Some(pr_g.s);
-                if st.use_ilc && st.ilc_table.is_some() {
-                    // Fade ILC out smoothly when the car or its local preview point deviates from the raceline
-                    // (e.g. obstacle avoidance): 1.0 within 0.10 m, 0.0 beyond 0.30 m.
+                // How far the local PLAN (not the car) is from the raceline around the car: from 2 m behind to 2 m
+                // past the preview point. A plan on the raceline with the car pushed wide is where the ILC must act
+                // and learn; a plan around an obstacle (and the 2 m where it leaves / rejoins) is not (2026-12-22:
+                // the car's own offset faded the ILC out exactly when it slid wide).
+                {
                     let pr_l = st.ctrl.line.project(x, yy, st.ctrl.hint);
                     let pre = st.ctrl.p.ff_preview.unwrap_or(st.ctrl.p.tau);
-                    let s_pre = pr_l.s + st.v.max(0.0) * pre;
-                    let (px, py) = (st.ctrl.line.at(s_pre, Field::X), st.ctrl.line.at(s_pre, Field::Y));
-                    let pr_pre = st.global.project(px, py, Some(pr_g.i));
-                    let d_eff = pr_g.e.abs().max(pr_pre.e.abs());
-                    let w = ((0.30 - d_eff) / (0.30 - 0.10)).clamp(0.0, 1.0);
+                    let (a, b) = (pr_l.s - 2.0, pr_l.s + st.v.max(0.0) * pre + 2.0);
+                    let mut hint = Some(pr_g.i);
+                    let mut sq = a;
+                    while sq <= b {
+                        let (px, py) = (st.ctrl.line.at(sq, Field::X), st.ctrl.line.at(sq, Field::Y));
+                        let pr = st.global.project(px, py, hint);
+                        hint = Some(pr.i);
+                        plan_off = f64::max(plan_off, pr.e.abs());
+                        sq += 0.2;
+                    }
+                }
+                if st.use_ilc && st.ilc_table.is_some() {
+                    // full ILC while the plan is within 5 cm of the raceline, none from 15 cm
+                    let w = ((0.15 - plan_off) / (0.15 - 0.05)).clamp(0.0, 1.0);
                     st.ctrl.ilc = st.ilc_table.clone();
                     st.ctrl.ilc_s_override = Some(pr_g.s);
                     st.ctrl.ilc_weight = w;
@@ -512,7 +525,7 @@ fn main() -> NodeResult {
             drive(stamp.clone(), o.v_cmd, o.delta);
             dbg_pub
                 .publish(&Float64MultiArray {
-                    data: vec![o.e, o.e_psi, o.kappa_ff, o.kappa_cmd, o.delta, o.v_cmd, o.g_eff, o.s, st.v, st.yaw_rate, if st.on_global { 1.0 } else { 0.0 }, s_glob, st.ctrl.ilc_weight],
+                    data: vec![o.e, o.e_psi, o.kappa_ff, o.kappa_cmd, o.delta, o.v_cmd, o.g_eff, o.s, st.v, st.yaw_rate, if st.on_global { 1.0 } else { 0.0 }, s_glob, st.ctrl.ilc_weight, plan_off],
                     ..Default::default()
                 })
                 .ok();

@@ -181,14 +181,15 @@ fn main() -> NodeResult {
         }
         // e, e_psi, kappa_ff, kappa_cmd, delta, v_cmd, g, s, v, yaw_rate, on raceline, raceline s, ILC weight
         // Moving only. Field 11 (ff since 2026-12-22) is the raceline s also on a local plan (s of field 7 is then the
-        // plan's own): the speed learns everywhere (understeer and |e| on the line ff follows); the curvature only
-        // on the raceline or a local plan that runs on it (ILC weight 1, within 0.10 m).
+        // plan's own). Both learn on the raceline and on a local plan that runs on it (field 13: the plan within
+        // 5 cm of the raceline from 2 m behind the car to 2 m past its preview), not around an obstacle.
         if m.data.len() < 9 || m.data[8] < 0.5 {
             return;
         }
         let s_line = m.data.get(11).copied().unwrap_or(m.data[7]);
-        let on_line = m.data.get(10).is_none_or(|&g| g > 0.5) || m.data.get(12).is_some_and(|&w| w > 0.99);
-        if learn_speed && m.data.len() >= 10 && (m.data.len() >= 12 || on_line) {
+        // field 13: the plan's offset from the raceline around the car (ff since 2026-12-22)
+        let on_line = m.data.get(10).is_none_or(|&g| g > 0.5) || m.data.get(13).is_some_and(|&off| off <= 0.05);
+        if learn_speed && m.data.len() >= 10 && on_line {
             let sst = speed.borrow_mut().push(s_line, m.data[0], m.data[8], m.data[9], m.data[3]);
             if let Some(sst) = sst {
                 let si = speed.borrow();
