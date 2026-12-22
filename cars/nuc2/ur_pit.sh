@@ -59,4 +59,4 @@ docker run -d --name "$C" "${RESTART[@]}" --init --network host --ipc host --use
     export AMENT_PREFIX_PATH=/work/unicorn-rs/target/slam-ros/prefix:/work/unicorn-rs/ros/.install:\$AMENT_PREFIX_PATH
     exec /urpit-bin/ur_pit_board --ros-args -p config:=$CFG -p bind:=0.0.0.0:$PORT -p token:=$TOKEN -p autostart:=true \
       -p state_dir:=/tmp/ur-control-board -p car_name:=$(hostname) -p vars:=ur_pit_bin=/urpit-bin,config=$CFG,token=$TOKEN" >/dev/null
-echo "ur-pit (nuc2) on http://$(hostname -I | cut -d' ' -f1):$PORT/ ; laptop joystick: cars/nuc2/laptop_joy.sh"
+echo "ur-pit (nuc2) on http://192.168.70.12:$PORT/ ; laptop joystick: cars/nuc2/laptop_joy.sh"
