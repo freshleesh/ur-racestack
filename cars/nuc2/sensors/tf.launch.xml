@@ -1,0 +1,9 @@
+<?xml version="1.0"?>
+<!-- nuc2 static TFs, from its native stack (~/unicorn_ws/src/unicorn_bringup/config/sensors_tf.yaml, 2026-11-23):
+     laser (Hokuyo, native frame gl5_laser) x 0.27 z 0.14 yaw -0.0164; vesc_imu roll 0.1238 pitch 0.0483 (from gravity,
+     car still) yaw 1.5748 (copied from nuc4, not measured; the yaw rate only depends on roll / pitch).
+     car11's VESC IMU turned out to be identity (x forward): check nuc2 in the first bag (hwtest accel). -->
+<launch>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_laser" args="--x 0.27 --y 0.0 --z 0.14 --yaw -0.0164 --frame-id base_link --child-frame-id laser"/>
+  <node pkg="tf2_ros" exec="static_transform_publisher" name="tf_vesc_imu" args="--roll 0.1238 --pitch 0.0483 --yaw 1.5748 --frame-id base_link --child-frame-id vesc_imu"/>
+</launch>

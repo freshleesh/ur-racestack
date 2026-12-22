@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- nuc2: loopback for the stack, plus the WiFi (wlo1) for one thing: the laptop's Xbox pad (/joy, laptop_joy.sh).
+     This car has no pad receiver; the native stack also took its joystick from the laptop. Domain 12 (ur_pit.sh)
+     keeps it apart from the class workspace (103). The laptop lists the car as its peer (laptop_joy.sh), the car answers it; no multicast on the WiFi. -->
+<CycloneDDS xmlns="https://cdds.io/config">
+  <Domain id="any">
+    <General>
+      <Interfaces>
+        <NetworkInterface address="127.0.0.1"/>
+        <NetworkInterface name="wlp87s0f0" presence_required="false"/>
+      </Interfaces>
+      <AllowMulticast>false</AllowMulticast>
+    </General>
+    <Discovery>
+      <ParticipantIndex>auto</ParticipantIndex>
+      <MaxAutoParticipantIndex>200</MaxAutoParticipantIndex>
+      <Peers><Peer address="localhost"/></Peers>
+    </Discovery>
+  </Domain>
+</CycloneDDS>

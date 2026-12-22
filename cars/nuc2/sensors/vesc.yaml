@@ -1,0 +1,23 @@
+# nuc2 VESC, loaded after stack_master/config/CAR/vehicle_config.yaml. Gains from nuc2's native stack
+# (~/unicorn_ws/src/unicorn_bringup/config/vesc.yaml, from creating_autonomous_car vehicle_config, 2026-11-23):
+# servo = 0.438 - 1.2135 * steering (left +), speed_to_erpm 4213, wheelbase 0.33. Servo range: native 0..1;
+# steering capped at +-0.27 rad in the controller (servo 0.110..0.766), not measured on nuc2.
+/vesc/vesc_driver_node:
+  ros__parameters:
+    servo_max: 1.0
+    servo_min: 0.0
+    speed_max: 63250.0
+    speed_min: -63250.0
+/vesc/ackermann_to_vesc_node:
+  ros__parameters:
+    speed_to_erpm_gain: 4213.0
+    speed_to_erpm_offset: 0.0
+    steering_angle_to_servo_gain: -1.2135
+    steering_angle_to_servo_offset: 0.438
+/vesc/vesc_to_odom_node:
+  ros__parameters:
+    speed_to_erpm_gain: 4213.0
+    speed_to_erpm_offset: 0.0
+    steering_angle_to_servo_gain: -1.2135
+    steering_angle_to_servo_offset: 0.438
+    wheelbase: 0.33
