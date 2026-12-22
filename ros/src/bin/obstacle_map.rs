@@ -98,6 +98,7 @@ fn main() -> NodeResult {
         clear_range: f64_or(&y, "clear_range", d.clear_range),
         wall_margin: f64_or(&y, "wall_margin", d.wall_margin),
         graze: f64_or(&y, "graze_deg", d.graze.to_degrees()).to_radians(),
+        free_range: f64_or(&y, "free_range", d.free_range),
         moved_min_cells: i64_or(&y, "moved_min_cells", d.moved_min_cells as i64).max(1) as usize,
         moved_fraction: f64_or(&y, "moved_fraction", d.moved_fraction),
         moved_window: f64_or(&y, "moved_window", d.moved_window),

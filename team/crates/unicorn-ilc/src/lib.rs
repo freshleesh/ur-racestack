@@ -165,6 +165,165 @@ impl Ilc {
     }
 }
 
+/// Lap-to-lap learning of a speed factor per raceline position (2026-12-22): the planned speed is multiplied by
+/// `f(s)`. Where the car could not turn as asked (understeer: measured yaw rate below `us_ratio` of v * kappa_cmd
+/// while the asked lateral acceleration is above `ay_min`; full drop at half the asked yaw rate) or ran wide
+/// (|e| > `e_bad`, full drop at twice it), f drops by up to `gain_down` per lap, and the drop is spread `back_m` before that place (the braking has to start earlier). Where the lap was
+/// clean (|e| < `e_ok` and no understeer), f rises by `gain_up` per lap. f stays within `f_min`..`f_max`.
+#[derive(Clone, Debug)]
+pub struct SpeedParams {
+    pub ds: f64,
+    pub gain_down: f64,
+    pub gain_up: f64,
+    pub f_min: f64,
+    pub f_max: f64,
+    pub us_ratio: f64,
+    pub ay_min: f64,
+    pub e_ok: f64,
+    pub e_bad: f64,
+    pub back_m: f64,
+    pub smooth_m: f64,
+    pub min_coverage: f64,
+    pub fill_m: f64,
+}
+
+impl Default for SpeedParams {
+    fn default() -> Self {
+        Self {
+            ds: 0.1,
+            gain_down: 0.08,
+            gain_up: 0.01,
+            f_min: 0.8,
+            f_max: 1.1,
+            us_ratio: 0.85,
+            ay_min: 1.5,
+            e_ok: 0.05,
+            e_bad: 0.15,
+            back_m: 1.5,
+            smooth_m: 1.0,
+            min_coverage: 0.9,
+            fill_m: 0.5,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct SpeedLapStats {
+    pub coverage: f64,
+    pub learned: bool,
+    /// share of bins that were slowed / sped up this lap
+    pub down: f64,
+    pub up: f64,
+    pub f_min: f64,
+    pub f_max: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct SpeedIlc {
+    pub p: SpeedParams,
+    pub length: f64,
+    pub ds: f64,
+    /// the factor per bin
+    pub f: Vec<f64>,
+    e_abs: Vec<f64>,
+    /// worst (lowest) yaw-rate ratio per bin while turning hard, 1 if none
+    ratio: Vec<f64>,
+    cnt: Vec<u32>,
+    s_prev: Option<f64>,
+}
+
+impl SpeedIlc {
+    pub fn new(length: f64, p: SpeedParams) -> Self {
+        let n = ((length / p.ds).round() as usize).max(8);
+        Self { ds: length / n as f64, length, f: vec![1.0; n], e_abs: vec![0.0; n], ratio: vec![1.0; n], cnt: vec![0; n], s_prev: None, p }
+    }
+
+    pub fn n(&self) -> usize {
+        self.f.len()
+    }
+
+    /// One controller sample: position s, lateral error e, speed v, measured yaw rate, commanded curvature.
+    /// Returns the lap's stats when s wrapped (a lap was done).
+    pub fn push(&mut self, s: f64, e: f64, v: f64, yaw_rate: f64, kappa_cmd: f64) -> Option<SpeedLapStats> {
+        let mut out = None;
+        if let Some(sp) = self.s_prev {
+            if sp - s > 0.5 * self.length {
+                out = Some(self.lap_done());
+            }
+        }
+        self.s_prev = Some(s);
+        let b = ((s.rem_euclid(self.length) / self.ds) as usize).min(self.n() - 1);
+        self.e_abs[b] = self.e_abs[b].max(e.abs());
+        let asked = v * v * kappa_cmd;
+        if asked.abs() > self.p.ay_min && v > 0.5 {
+            // same sign as asked; turning less (or the other way) gives a ratio below 1
+            let r = (yaw_rate * v) / asked;
+            self.ratio[b] = self.ratio[b].min(r);
+        }
+        self.cnt[b] += 1;
+        out
+    }
+
+    pub fn lap_done(&mut self) -> SpeedLapStats {
+        let n = self.n();
+        let p = self.p.clone();
+        let seen: Vec<bool> = self.cnt.iter().map(|&c| c > 0).collect();
+        // bins skipped at speed: covered when a measured bin is within fill_m on both sides
+        let gap = (p.fill_m / self.ds).round() as usize;
+        let near = |i: usize| (0..=gap).any(|k| seen[(i + n - k) % n]) && (0..=gap).any(|k| seen[(i + k) % n]);
+        let coverage = (0..n).filter(|&i| seen[i] || near(i)).count() as f64 / n as f64;
+        let learned = coverage >= p.min_coverage;
+        let (mut down, mut up) = (0usize, 0usize);
+        if learned {
+            // severity per bin: 0 = clean, 1 = full gain_down
+            let sev: Vec<f64> = (0..n)
+                .map(|i| {
+                    if !seen[i] {
+                        return 0.0;
+                    }
+                    // full severity at half the asked yaw rate
+                    let us = ((p.us_ratio - self.ratio[i]) / (p.us_ratio - 0.5)).max(0.0);
+                    let wide = ((self.e_abs[i] - p.e_bad) / p.e_bad).max(0.0);
+                    (us + wide).min(1.0)
+                })
+                .collect();
+            // spread each drop back over back_m (worst wins)
+            let back = (p.back_m / self.ds).round() as usize;
+            let spread: Vec<f64> = (0..n).map(|i| (0..=back).map(|k| sev[(i + k) % n]).fold(0.0, f64::max)).collect();
+            let raw: Vec<f64> = (0..n)
+                .map(|i| {
+                    if spread[i] > 0.0 {
+                        down += 1;
+                        self.f[i] * (1.0 - p.gain_down * spread[i])
+                    } else if seen[i] && self.e_abs[i] < p.e_ok && self.ratio[i] >= p.us_ratio {
+                        up += 1;
+                        self.f[i] + p.gain_up
+                    } else {
+                        self.f[i]
+                    }
+                })
+                .collect();
+            let w = ((p.smooth_m / self.ds).round() as usize).max(1);
+            let norm = (2 * w + 1) as f64;
+            self.f = (0..n)
+                .map(|i| ((0..=2 * w).map(|j| raw[(i + n + j - w) % n]).sum::<f64>() / norm).clamp(p.f_min, p.f_max))
+                .collect();
+        }
+        let st = SpeedLapStats {
+            coverage,
+            learned,
+            down: down as f64 / n as f64,
+            up: up as f64 / n as f64,
+            f_min: self.f.iter().copied().fold(f64::INFINITY, f64::min),
+            f_max: self.f.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        };
+        self.e_abs.iter_mut().for_each(|x| *x = 0.0);
+        self.ratio.iter_mut().for_each(|x| *x = 1.0);
+        self.cnt.iter_mut().for_each(|x| *x = 0);
+        st
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +355,33 @@ mod tests {
         let st = ilc.push(0.0, 0.1).unwrap();
         assert!(st.learned, "coverage {}", st.coverage);
         assert!(ilc.k.iter().all(|&k| (k + 0.03).abs() < 1e-9));
+    }
+
+    /// One 10 m lap at 0.05 m steps: an understeering corner at s 6..7 m, clean elsewhere.
+    fn speed_lap(ilc: &mut SpeedIlc) -> Option<SpeedLapStats> {
+        let mut out = None;
+        for i in 0..200 {
+            let s = i as f64 * 0.05;
+            let (k, yaw) = if (6.0..7.0).contains(&s) { (0.5, 0.5 * 3.0 * 0.7) } else { (0.0, 0.0) };
+            if let Some(st) = ilc.push(s, 0.01, 3.0, yaw, k) {
+                out = Some(st);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn speed_drops_before_understeer_and_rises_where_clean() {
+        let mut ilc = SpeedIlc::new(10.0, SpeedParams::default());
+        speed_lap(&mut ilc);
+        for _ in 0..5 {
+            assert!(speed_lap(&mut ilc).unwrap().learned);
+        }
+        let at = |s: f64| ilc.f[(s / ilc.ds) as usize];
+        assert!(at(6.5) < 0.95, "corner slowed: {}", at(6.5));
+        assert!(at(5.2) < 0.97, "and before it (braking earlier): {}", at(5.2));
+        assert!(at(2.0) > 1.03 && at(2.0) <= 1.1, "clean part sped up within f_max: {}", at(2.0));
+        assert!(ilc.f.iter().all(|&f| (0.8..=1.1).contains(&f)));
     }
 
     #[test]

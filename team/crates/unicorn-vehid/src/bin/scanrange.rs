@@ -1,7 +1,7 @@
 //! How far the 2D lidar actually sees in a bag: per-scan farthest return, and the intensity of the returns per
 //! 1 m range bin (does the intensity fall to the detection floor before range_max?).
 //!
-//!     scanrange <bag> [--topic /scan]
+//!     scanrange <bag> [--topic /scan] [--front 30] [--secs 180]
 
 use std::path::PathBuf;
 use unicorn_vehid::bag::{for_each, Cdr};
@@ -18,6 +18,11 @@ fn main() {
         std::process::exit(2);
     };
     let topic = a.iter().position(|x| x == "--topic").and_then(|i| a.get(i + 1)).cloned().unwrap_or("/scan".into());
+    let num = |k: &str| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).and_then(|v| v.parse::<f64>().ok());
+    // --front 30: only beams within +-30 deg of the sensor's forward axis; --secs 180: only the first 180 s
+    let front = num("--front").map(|d| d as f32);
+    let secs = num("--secs");
+    let mut t_first: Option<f64> = None;
     const NB: usize = 26;
     let mut bins: Vec<Vec<f32>> = vec![vec![]; NB];
     let mut counts = vec![0usize; NB];
@@ -28,6 +33,10 @@ fn main() {
     let (mut n_scans, mut range_max, mut beams, mut inf) = (0usize, 0f32, 0usize, 0usize);
     let mut top: Vec<(f32, f32, f64)> = vec![];
     let r = for_each(&bag, &[topic.as_str()], |_, t, b| {
+        let t1 = *t_first.get_or_insert(t);
+        if secs.is_some_and(|s| t - t1 > s) {
+            return;
+        }
         let Some(mut c) = Cdr::new(b) else { return };
         let Some(_) = c.header() else { return };
         let mut h = [0f32; 7];
@@ -43,8 +52,11 @@ fn main() {
         n_scans += 1;
         let mut mx = 0f32;
         for (i, &r) in rg.iter().enumerate() {
-            beams += 1;
             let a = (h[0] + h[2] * i as f32).to_degrees();
+            if front.is_some_and(|f| a.abs() > f) {
+                continue;
+            }
+            beams += 1;
             let e = sect.entry((a / 15.0).floor() as i32).or_insert((0, 0, 0.0));
             e.0 += 1;
             // no return: inf / nan / 0 / at or beyond range_max (Hokuyo reports 65.533 m for "no echo")
@@ -65,6 +77,7 @@ fn main() {
             }
         }
         far.push(mx);
+        let _ = beams_per_scan;
     });
     if let Err(e) = r {
         eprintln!("error: {e}");

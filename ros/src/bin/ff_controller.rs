@@ -11,11 +11,12 @@
 //!      fresh, else the raceline; '' = raceline only), /ilc/kappa (latched [ds, k...]: added to the feed-forward
 //!      while on the raceline).
 //! Out: `drive_topic` (AckermannDriveStamped), /ff/debug (Float64MultiArray: e, e_psi, kappa_ff, kappa_cmd, delta,
-//!      v_cmd, g_eff, s, v, yaw_rate, on raceline 1/0), /ff/target (preview point), /ff/state (JSON, 1 Hz),
+//!      v_cmd, g_eff, s, v, yaw_rate, on raceline 1/0, raceline s, ILC weight 0..1 (1 on the raceline, fading out
+//!      with the offset on a local plan; 2026-12-22)), /ff/target (preview point), /ff/state (JSON, 1 Hz),
 //!      /ff/raceline (Path, latched).
 //! Safety: pose older than pose_timeout -> stop; off_line_stop (|e| / |e_psi| too large) -> stop, auto_resume once
 //! back on the line and still for resume_hold; `enabled` false -> stop; `resume` true clears a latched stop.
-//! Live parameters: ilc, g_right, slip_per_ay, slip_ff, slip_right, slip_offset, speed_scale, v_max, tau,
+//! Live parameters: ilc, ilc_speed (the /ilc/speed factor, 2026-12-22), g_right, slip_per_ay, slip_ff, slip_right, slip_offset, speed_scale, v_max, tau,
 //! ff_preview, zeta, l_min, enabled, resume, learn_g, auto_resume, off_line_stop.
 
 use futures::executor::LocalPool;
@@ -45,6 +46,8 @@ struct State {
     learn_ay_max: f64,
     use_ilc: bool,
     ilc_table: Option<(f64, Vec<f64>)>,
+    use_ilc_speed: bool,
+    speed_table: Option<(f64, Vec<f64>)>,
     enabled: bool,
     pose: Option<(f64, f64, f64, f64)>,
     v: f64,
@@ -163,6 +166,8 @@ fn main() -> NodeResult {
         learn_ay_max: f64_or(&y, "learn_ay_max", 3.5),
         use_ilc: bool_or(&y, "ilc", true),
         ilc_table: None,
+        use_ilc_speed: bool_or(&y, "ilc_speed", true),
+        speed_table: None,
         enabled: bool_or(&y, "enabled", true),
         pose: None,
         v: 0.0,
@@ -255,6 +260,10 @@ fn main() -> NodeResult {
                 }
                 ("l_min", Some(x), _) => {
                     st.ctrl.p.l_min = x;
+                    true
+                }
+                ("ilc_speed", _, Some(x)) => {
+                    st.use_ilc_speed = x;
                     true
                 }
                 ("ilc", _, Some(x)) => {
@@ -357,6 +366,15 @@ fn main() -> NodeResult {
             }
         })?;
     }
+    {
+        let s = st.clone();
+        on_msg::<Float64MultiArray, _>(&mut node, &spawner, "/ilc/speed", latched_qos(), move |m| {
+            let d = &m.data;
+            if d.len() > 9 && d[0] > 0.0 && d[1..].iter().all(|f| f.is_finite() && (0.5..=1.5).contains(f)) {
+                s.borrow_mut().speed_table = Some((d[0], d[1..].to_vec()));
+            }
+        })?;
+    }
     // outputs
     let drive_pub = node.create_publisher::<AckermannDriveStamped>(&str_or(&y, "drive_topic", "/drive"), QosProfile::default().keep_last(10))?;
     let dbg_pub = node.create_publisher::<Float64MultiArray>("/ff/debug", QosProfile::default().keep_last(10))?;
@@ -455,6 +473,7 @@ fn main() -> NodeResult {
                     st.ctrl.ilc_weight = 0.0;
                 }
             }
+            st.ctrl.speed_ilc = if st.use_ilc && st.use_ilc_speed { st.speed_table.clone() } else { None };
             let o = st.ctrl.step(x, yy, yaw, st.v, dt);
             if st.off_line_stop && (o.e.abs() > st.max_e || o.e_psi.abs() > st.max_epsi) {
                 let why = format!("e {:.2} m, e_psi {:.0} deg at s {:.1}", o.e, o.e_psi.to_degrees(), o.s);
@@ -493,7 +512,7 @@ fn main() -> NodeResult {
             drive(stamp.clone(), o.v_cmd, o.delta);
             dbg_pub
                 .publish(&Float64MultiArray {
-                    data: vec![o.e, o.e_psi, o.kappa_ff, o.kappa_cmd, o.delta, o.v_cmd, o.g_eff, o.s, st.v, st.yaw_rate, if st.on_global { 1.0 } else { 0.0 }],
+                    data: vec![o.e, o.e_psi, o.kappa_ff, o.kappa_cmd, o.delta, o.v_cmd, o.g_eff, o.s, st.v, st.yaw_rate, if st.on_global { 1.0 } else { 0.0 }, s_glob, st.ctrl.ilc_weight],
                     ..Default::default()
                 })
                 .ok();

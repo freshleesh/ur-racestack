@@ -6,6 +6,10 @@
 //! Parameters: `raceline` (the csv ff follows; its length sets the bins), `gain` 0.3, `lead_m` 1.5, `smooth_m` 1.0,
 //! `max` 0.3 1/m, `ds` 0.1 m, `load_path` (optional CSV to load on start), `save_path` (optional CSV to write after
 //! each learned lap), `freeze` (bool, default false: publish loaded table read-only without further learning).
+//! Speed (2026-12-22, `speed` true): also learns a factor on the planned speed per bin (unicorn_ilc::SpeedIlc: down
+//! where the car understeered or ran wide, and before it; up where the lap was clean) -> `/ilc/speed` (latched
+//! `[ds, f_0, f_1, ...]`), ff multiplies its target speed by it. `speed_*` parameters = SpeedParams fields,
+//! `speed_load_path` / `speed_save_path` as the curvature table's.
 
 use futures::executor::LocalPool;
 use r2r::std_msgs::msg::{Float64MultiArray, String as StringMsg};
@@ -13,7 +17,7 @@ use r2r::QosProfile;
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
-use unicorn_ilc::{Ilc, Params};
+use unicorn_ilc::{Ilc, Params, SpeedIlc, SpeedParams};
 use unicorn_nodes::node_util::{bool_or, f64_or, on_msg, str_or};
 use unicorn_nodes::{latched_qos, params_to_yaml, spin, NodeResult};
 
@@ -38,6 +42,22 @@ fn load_table(path: &str, expected_n: usize, max_abs: f64) -> Result<Vec<f64>, S
         return Err(format!("{path}: bin count {} != expected {expected_n} (map/raceline changed?)", ks.len()));
     }
     Ok(ks)
+}
+
+fn save_rows(path: &str, head: &str, ds: f64, v: &[f64]) -> Result<(), String> {
+    let p = Path::new(path);
+    if let Some(parent) = p.parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+        }
+    }
+    let mut out = head.to_string();
+    for (i, &k) in v.iter().enumerate() {
+        out.push_str(&format!("{:.4},{:.6}\n", i as f64 * ds, k));
+    }
+    let tmp = format!("{path}.tmp");
+    std::fs::write(&tmp, out).map_err(|e| format!("write {tmp}: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("rename {tmp} -> {path}: {e}"))
 }
 
 fn save_table(path: &str, ilc: &Ilc) -> Result<(), String> {
@@ -110,6 +130,38 @@ fn main() -> NodeResult {
         "ilc: {path} {length:.2} m, gain {} lead_t {} s (fallback {} m) smooth {} m max {} 1/m, freeze={freeze}, save='{save_path}'",
         ilc_inst.p.gain, ilc_inst.p.lead_time, ilc_inst.p.lead_m, ilc_inst.p.smooth_m, ilc_inst.p.max
     );
+    // speed factor (optional)
+    let learn_speed = bool_or(&y, "speed", false);
+    let sd = SpeedParams::default();
+    let sp_p = SpeedParams {
+        ds: f64_or(&y, "ds", sd.ds),
+        gain_down: f64_or(&y, "speed_gain_down", sd.gain_down),
+        gain_up: f64_or(&y, "speed_gain_up", sd.gain_up),
+        f_min: f64_or(&y, "speed_f_min", sd.f_min),
+        f_max: f64_or(&y, "speed_f_max", sd.f_max),
+        us_ratio: f64_or(&y, "speed_us_ratio", sd.us_ratio),
+        ay_min: f64_or(&y, "speed_ay_min", sd.ay_min),
+        e_ok: f64_or(&y, "speed_e_ok", sd.e_ok),
+        e_bad: f64_or(&y, "speed_e_bad", sd.e_bad),
+        back_m: f64_or(&y, "speed_back_m", sd.back_m),
+        smooth_m: f64_or(&y, "speed_smooth_m", sd.smooth_m),
+        min_coverage: f64_or(&y, "min_coverage", sd.min_coverage),
+        fill_m: f64_or(&y, "fill_m", sd.fill_m),
+    };
+    let mut speed_inst = SpeedIlc::new(length, sp_p);
+    let speed_load = str_or(&y, "speed_load_path", "");
+    let speed_save = str_or(&y, "speed_save_path", "");
+    if !speed_load.is_empty() {
+        match load_table(&speed_load, speed_inst.f.len(), 10.0) {
+            Ok(fs) => {
+                speed_inst.f = fs.iter().map(|f| f.clamp(speed_inst.p.f_min, speed_inst.p.f_max)).collect();
+                r2r::log_info!(&logger, "ilc speed: loaded {} bins from {speed_load}", speed_inst.f.len());
+            }
+            Err(e) => r2r::log_warn!(&logger, "ilc speed: could not load {speed_load} ({e}); starting from 1"),
+        }
+    }
+    let have_speed = learn_speed || !speed_load.is_empty();
+    let speed = Rc::new(RefCell::new(speed_inst));
     let ilc = Rc::new(RefCell::new(ilc_inst));
     let pool = LocalPool::new();
     let sp = pool.spawner();
@@ -117,17 +169,46 @@ fn main() -> NodeResult {
     let spub = node.create_publisher::<StringMsg>("/ilc/state", QosProfile::default().keep_last(10))?;
     let table = |i: &Ilc| Float64MultiArray { data: std::iter::once(i.ds).chain(i.k.iter().copied()).collect(), ..Default::default() };
     kpub.publish(&table(&ilc.borrow()))?;
+    let fpub = node.create_publisher::<Float64MultiArray>("/ilc/speed", latched_qos())?;
+    let ftable = |i: &SpeedIlc| Float64MultiArray { data: std::iter::once(i.ds).chain(i.f.iter().copied()).collect(), ..Default::default() };
+    if have_speed {
+        fpub.publish(&ftable(&speed.borrow()))?;
+    }
     let mut lap = 0u32;
     on_msg::<Float64MultiArray, _>(&mut node, &sp, "/ff/debug", QosProfile::default().keep_last(50), move |m| {
         if freeze {
             return;
         }
-        // e, e_psi, kappa_ff, kappa_cmd, delta, v_cmd, g, s, v, yaw_rate
-        // only while ff follows the raceline (field 10, ff since 2026-12-08), not a local plan, and moving
-        if m.data.len() < 9 || m.data[8] < 0.5 || m.data.get(10).is_some_and(|&g| g < 0.5) {
+        // e, e_psi, kappa_ff, kappa_cmd, delta, v_cmd, g, s, v, yaw_rate, on raceline, raceline s, ILC weight
+        // Moving only. Field 11 (ff since 2026-12-22) is the raceline s also on a local plan (s of field 7 is then the
+        // plan's own): the speed learns everywhere (understeer and |e| on the line ff follows); the curvature only
+        // on the raceline or a local plan that runs on it (ILC weight 1, within 0.10 m).
+        if m.data.len() < 9 || m.data[8] < 0.5 {
             return;
         }
-        let st = ilc.borrow_mut().push_v(m.data[7], m.data[0], m.data[8]);
+        let s_line = m.data.get(11).copied().unwrap_or(m.data[7]);
+        let on_line = m.data.get(10).is_none_or(|&g| g > 0.5) || m.data.get(12).is_some_and(|&w| w > 0.99);
+        if learn_speed && m.data.len() >= 10 && (m.data.len() >= 12 || on_line) {
+            let sst = speed.borrow_mut().push(s_line, m.data[0], m.data[8], m.data[9], m.data[3]);
+            if let Some(sst) = sst {
+                let si = speed.borrow();
+                if sst.learned {
+                    let _ = fpub.publish(&ftable(&si));
+                    if !speed_save.is_empty() {
+                        let head = format!("# ilc_speed ds={:.6} n={} length={:.4}\ns_m,factor\n", si.ds, si.f.len(), si.length);
+                        if let Err(e) = save_rows(&speed_save, &head, si.ds, &si.f) {
+                            r2r::log_warn!(&logger, "ilc speed: save failed: {e}");
+                        }
+                    }
+                }
+                r2r::log_info!(&logger, "speed: {} (down {:.0} % / up {:.0} % of the lap), factor {:.3}..{:.3}",
+                    if sst.learned { "learned" } else { "skipped" }, sst.down * 100.0, sst.up * 100.0, sst.f_min, sst.f_max);
+            }
+        }
+        if !on_line {
+            return;
+        }
+        let st = ilc.borrow_mut().push_v(s_line, m.data[0], m.data[8]);
         if let Some(st) = st {
             lap += 1;
             let i = ilc.borrow();

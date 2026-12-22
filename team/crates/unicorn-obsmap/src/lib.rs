@@ -68,6 +68,11 @@ pub struct Params {
     /// Beams running along an obstacle's surface within this angle [rad] do not clear it (0 = off, the default: in
     /// simulation it kept a removed box in view and the side of a passing car, and did nothing on the bags).
     pub graze: f64,
+    /// The lidar's reliable range [m] (0 = off, as until 2026-12-22): a beam with no return counts as having reached
+    /// this far, so an obstacle closer than it is cleared when nothing comes back from it. With the GL-5 a removed
+    /// box often stayed: the wall behind it was too far or too dark to answer, and no return was no evidence (the
+    /// user's idea, 2026-12-22). A dark obstacle that the lidar stops answering is cleared too: that is the trade.
+    pub free_range: f64,
 }
 
 impl Default for Params {
@@ -93,6 +98,7 @@ impl Default for Params {
             clear_range: 12.0,
             wall_margin: 0.25,
             graze: 0.0, // off: it kept a removed box and a passing car's side (sim 2026-12-05)
+            free_range: 0.0,
         }
     }
 }
@@ -268,7 +274,8 @@ impl ObstacleMap {
         let reach = |k: i64| -> f64 {
             let r = f64::from(s.ranges[k as usize]);
             if !r.is_finite() || r <= s.range_min {
-                0.0 // no return: no evidence
+                // no return: no evidence, or (free_range) it reached at least the reliable range
+                p.free_range.max(0.0)
             } else {
                 r.min(s.range_max)
             }
@@ -657,6 +664,24 @@ mod tests {
         assert_eq!(far(m.static_points()), n);
         run(&mut m, 6.05, &through);
         assert_eq!(far(m.static_points()), 0, "seen through three times: gone");
+    }
+
+    #[test]
+    fn free_range_clears_on_no_return_inside_it_only() {
+        // an obstacle 2 m ahead, then removed with nothing behind it answering (no return = inf)
+        let (r, _) = scan(0.0, f32::INFINITY, &object_at_2m());
+        let (silent, _) = scan(0.0, f32::INFINITY, &[]);
+        for (free, kept) in [(0.0, true), (6.0, false), (1.5, true)] {
+            let mut m = ObstacleMap::new(Params { free_range: free, ..Params::default() });
+            for k in 0..3 {
+                run(&mut m, 0.025 * k as f64, &r);
+            }
+            assert!(!m.static_points().is_empty());
+            for k in 3..10 {
+                run(&mut m, 0.025 * k as f64, &silent);
+            }
+            assert_eq!(!m.static_points().is_empty(), kept, "free_range {free}");
+        }
     }
 
     #[test]

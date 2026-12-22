@@ -92,6 +92,9 @@ pub struct FFController {
     pub ilc_s_override: Option<f64>,
     /// Multiplier in [0, 1] on the ILC curvature correction (fades out during obstacle avoidance).
     pub ilc_weight: f64,
+    /// Learned speed factor per raceline bin (`[ds, f...]` of /ilc/speed): the target speed is multiplied by it at
+    /// the speed preview point (raceline s, `ilc_s_override` on a local plan), faded to 1 with `ilc_weight`.
+    pub speed_ilc: Option<(f64, Vec<f64>)>,
     pub hint: Option<usize>,
     pub delta: f64,
     pub v_cmd: f64,
@@ -99,7 +102,7 @@ pub struct FFController {
 
 impl FFController {
     pub fn new(line: Raceline, p: Params, g: f64) -> Self {
-        Self { p, line, g, g_tv: None, g_tg: None, ilc: None, ilc_s_override: None, ilc_weight: 1.0, hint: None, delta: 0.0, v_cmd: 0.0 }
+        Self { p, line, g, g_tv: None, g_tg: None, ilc: None, ilc_s_override: None, ilc_weight: 1.0, speed_ilc: None, hint: None, delta: 0.0, v_cmd: 0.0 }
     }
 
     /// Speed -> steering gain table; fewer than 2 points or unequal lengths = off.
@@ -127,6 +130,20 @@ impl FFController {
         }
         let slope = (tg[n - 1] - tg[n - 2]) / (tv[n - 1] - tv[n - 2]);
         (tg[n - 1] + slope * (v - tv[n - 1])).max(0.4)
+    }
+
+    /// The learned speed factor at raceline position s (1 without a table).
+    pub fn speed_factor_at(&self, s: f64) -> f64 {
+        let Some((ds, f)) = &self.speed_ilc else { return 1.0 };
+        let n = f.len();
+        if n < 2 || *ds <= 0.0 {
+            return 1.0;
+        }
+        let x = s.rem_euclid(n as f64 * ds) / ds;
+        let i = (x as usize) % n;
+        let t = x - x.trunc();
+        let v = (1.0 - t) * f[i] + t * f[(i + 1) % n];
+        1.0 + self.ilc_weight.clamp(0.0, 1.0) * (v - 1.0)
     }
 
     fn ilc_at(&self, s: f64) -> f64 {
@@ -197,7 +214,8 @@ impl FFController {
         let d_lim = d_raw.max(-self.p.steer_max_right).min(self.p.steer_max_left);
         let step = self.p.steer_rate * dt;
         self.delta += (d_lim - self.delta).clamp(-step, step);
-        let v_plan = self.line.at(s + vv.max(self.p.v_min_cmd) * self.p.speed_preview, Field::V);
+        let ahead = vv.max(self.p.v_min_cmd) * self.p.speed_preview;
+        let v_plan = self.line.at(s + ahead, Field::V) * self.speed_factor_at(self.ilc_s_override.unwrap_or(s) + ahead);
         // a plan that stops (the A* planner blocked) is followed to a stop: no v_min_cmd floor then
         let v_tgt = if v_plan < 0.05 { 0.0 } else { (self.p.speed_scale * v_plan).max(self.p.v_min_cmd).min(self.p.v_max) };
         let dv = v_tgt - self.v_cmd;
