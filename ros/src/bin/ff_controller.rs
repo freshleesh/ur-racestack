@@ -427,7 +427,34 @@ fn main() -> NodeResult {
                 st.ctrl.set_line(g);
                 st.on_global = true;
             }
-            st.ctrl.ilc = if st.use_ilc && st.on_global { st.ilc_table.clone() } else { None };
+            let mut s_glob_local = None;
+            if st.on_global {
+                st.ctrl.ilc = if st.use_ilc { st.ilc_table.clone() } else { None };
+                st.ctrl.ilc_s_override = None;
+                st.ctrl.ilc_weight = 1.0;
+            } else {
+                let pr_g = st.global.project(x, yy, st.ghint);
+                st.ghint = Some(pr_g.i);
+                s_glob_local = Some(pr_g.s);
+                if st.use_ilc && st.ilc_table.is_some() {
+                    // Fade ILC out smoothly when the car or its local preview point deviates from the raceline
+                    // (e.g. obstacle avoidance): 1.0 within 0.10 m, 0.0 beyond 0.30 m.
+                    let pr_l = st.ctrl.line.project(x, yy, st.ctrl.hint);
+                    let pre = st.ctrl.p.ff_preview.unwrap_or(st.ctrl.p.tau);
+                    let s_pre = pr_l.s + st.v.max(0.0) * pre;
+                    let (px, py) = (st.ctrl.line.at(s_pre, Field::X), st.ctrl.line.at(s_pre, Field::Y));
+                    let pr_pre = st.global.project(px, py, Some(pr_g.i));
+                    let d_eff = pr_g.e.abs().max(pr_pre.e.abs());
+                    let w = ((0.30 - d_eff) / (0.30 - 0.10)).clamp(0.0, 1.0);
+                    st.ctrl.ilc = st.ilc_table.clone();
+                    st.ctrl.ilc_s_override = Some(pr_g.s);
+                    st.ctrl.ilc_weight = w;
+                } else {
+                    st.ctrl.ilc = None;
+                    st.ctrl.ilc_s_override = None;
+                    st.ctrl.ilc_weight = 0.0;
+                }
+            }
             let o = st.ctrl.step(x, yy, yaw, st.v, dt);
             if st.off_line_stop && (o.e.abs() > st.max_e || o.e_psi.abs() > st.max_epsi) {
                 let why = format!("e {:.2} m, e_psi {:.0} deg at s {:.1}", o.e, o.e_psi.to_degrees(), o.s);
@@ -448,9 +475,11 @@ fn main() -> NodeResult {
                 st.ghint = Some(o.i);
                 o.s
             } else {
-                let pr = st.global.project(x, yy, st.ghint);
-                st.ghint = Some(pr.i);
-                pr.s
+                s_glob_local.unwrap_or_else(|| {
+                    let pr = st.global.project(x, yy, st.ghint);
+                    st.ghint = Some(pr.i);
+                    pr.s
+                })
             };
             // laps
             if st.lap_s.is_some_and(|ls| s_glob < ls - st.global.length / 2.0) {

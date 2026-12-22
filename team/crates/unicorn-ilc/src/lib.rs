@@ -19,6 +19,8 @@ pub struct Params {
     pub ds: f64,
     pub gain: f64,
     pub lead_m: f64,
+    /// Speed-dependent lead [s]: when > 0 and speed is provided via `push_v`, lead = clamp(v * lead_time, 0.8, 2.5) m.
+    pub lead_time: f64,
     pub smooth_m: f64,
     pub max: f64,
     /// a lap is learned only when this share of its bins has a value (measured or filled)
@@ -29,7 +31,7 @@ pub struct Params {
 
 impl Default for Params {
     fn default() -> Self {
-        Self { ds: 0.1, gain: 0.3, lead_m: 1.5, smooth_m: 1.0, max: 0.3, min_coverage: 0.9, fill_m: 0.5 }
+        Self { ds: 0.1, gain: 0.3, lead_m: 1.5, lead_time: 0.40, smooth_m: 1.0, max: 0.3, min_coverage: 0.9, fill_m: 0.5 }
     }
 }
 
@@ -50,6 +52,7 @@ pub struct Ilc {
     pub ds: f64,
     pub k: Vec<f64>,
     acc: Vec<f64>,
+    v_acc: Vec<f64>,
     cnt: Vec<u32>,
     max_e: f64,
     s_prev: Option<f64>,
@@ -58,7 +61,7 @@ pub struct Ilc {
 impl Ilc {
     pub fn new(length: f64, p: Params) -> Self {
         let n = ((length / p.ds).round() as usize).max(8);
-        Self { ds: length / n as f64, length, k: vec![0.0; n], acc: vec![0.0; n], cnt: vec![0; n], max_e: 0.0, s_prev: None, p }
+        Self { ds: length / n as f64, length, k: vec![0.0; n], acc: vec![0.0; n], v_acc: vec![0.0; n], cnt: vec![0; n], max_e: 0.0, s_prev: None, p }
     }
 
     pub fn n(&self) -> usize {
@@ -69,9 +72,13 @@ impl Ilc {
         ((s.rem_euclid(self.length) / self.ds) as usize).min(self.n() - 1)
     }
 
-    /// One controller sample (position s along the line, lateral error e). Returns the lap's stats when this sample
-    /// started a new lap (s jumped back by more than half the lap).
+    /// One controller sample (position s along the line, lateral error e). Uses fixed `lead_m`.
     pub fn push(&mut self, s: f64, e: f64) -> Option<LapStats> {
+        self.push_v(s, e, 0.0)
+    }
+
+    /// One controller sample with car speed `v` [m/s] for speed-dependent lead (`v * lead_time`).
+    pub fn push_v(&mut self, s: f64, e: f64, v: f64) -> Option<LapStats> {
         let mut out = None;
         if let Some(sp) = self.s_prev {
             if sp - s > 0.5 * self.length {
@@ -81,6 +88,7 @@ impl Ilc {
         self.s_prev = Some(s);
         let b = self.bin(s);
         self.acc[b] += e;
+        self.v_acc[b] += v.max(0.0);
         self.cnt[b] += 1;
         self.max_e = self.max_e.max(e.abs());
         out
@@ -90,6 +98,7 @@ impl Ilc {
     pub fn lap_done(&mut self) -> LapStats {
         let n = self.n();
         let mut e: Vec<f64> = (0..n).map(|i| if self.cnt[i] > 0 { self.acc[i] / f64::from(self.cnt[i]) } else { f64::NAN }).collect();
+        let mut v_bin: Vec<f64> = (0..n).map(|i| if self.cnt[i] > 0 { self.v_acc[i] / f64::from(self.cnt[i]) } else { f64::NAN }).collect();
         // empty bins between samples (at 6.5 m/s and 50 Hz the car moves 13 cm per sample, more than a 10 cm bin):
         // linear between the nearest filled neighbours (closed lap) when the gap is at most fill_m long
         let max_gap = (self.p.fill_m / self.ds).round() as usize;
@@ -102,13 +111,16 @@ impl Ilc {
                 if gap > 1 && gap <= max_gap + 1 {
                     for k in 1..gap {
                         let i = (a + k) % n;
-                        e[i] = e[a] + (e[b] - e[a]) * k as f64 / gap as f64;
+                        let frac = k as f64 / gap as f64;
+                        e[i] = e[a] + (e[b] - e[a]) * frac;
+                        v_bin[i] = v_bin[a] + (v_bin[b] - v_bin[a]) * frac;
                         have += 1;
                     }
                 }
             }
         }
         let e: Vec<f64> = e.iter().map(|x| if x.is_finite() { *x } else { 0.0 }).collect();
+        let v_bin: Vec<f64> = v_bin.iter().map(|x| if x.is_finite() { *x } else { 0.0 }).collect();
         let coverage = have as f64 / n as f64;
         let n_meas = self.cnt.iter().filter(|&&c| c > 0).count();
         let mean_abs_e = if n_meas > 0 {
@@ -118,8 +130,17 @@ impl Ilc {
         };
         let learned = coverage >= self.p.min_coverage;
         if learned {
-            let lead = (self.p.lead_m / self.ds).round() as usize;
-            let raw: Vec<f64> = (0..n).map(|i| self.k[i] - self.p.gain * e[(i + lead) % n]).collect();
+            let raw: Vec<f64> = (0..n)
+                .map(|i| {
+                    let lm = if self.p.lead_time > 0.0 && v_bin[i] > 0.5 {
+                        (v_bin[i] * self.p.lead_time).clamp(0.8, 2.5)
+                    } else {
+                        self.p.lead_m
+                    };
+                    let lead = (lm / self.ds).round() as usize;
+                    self.k[i] - self.p.gain * e[(i + lead) % n]
+                })
+                .collect();
             let w = ((self.p.smooth_m / self.ds).round() as usize).max(1);
             let norm = (2 * w + 1) as f64;
             self.k = (0..n)
@@ -137,6 +158,7 @@ impl Ilc {
             max_abs_k: self.k.iter().fold(0.0, |m: f64, x| m.max(x.abs())),
         };
         self.acc.iter_mut().for_each(|x| *x = 0.0);
+        self.v_acc.iter_mut().for_each(|x| *x = 0.0);
         self.cnt.iter_mut().for_each(|x| *x = 0);
         self.max_e = 0.0;
         stats

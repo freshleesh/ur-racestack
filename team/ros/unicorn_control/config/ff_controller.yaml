@@ -48,8 +48,8 @@
     v_min_cmd: 0.5
     # ramps only guard against jumps: they must be >= the planner a_acc / a_dec (speed_profile.yaml, 3.0)
     # or the car arrives at braking zones faster than planned (crash 2026-11-21: decel 3.0 vs plan 4.4)
-    accel: 6.0                # [m/s^2] command ramp up (also the start ramp); >= raceline a_acc 5.0 (2026-11-23)
-    decel: 6.0
+    accel: 10.0                # [m/s^2] command ramp up (also the start ramp); >= raceline a_acc
+    decel: 8.0
     speed_preview: 0.25       # [s] planned speed this far ahead
     pose_topic: /car_state/odom
     pose_timeout: 0.2         # [s]

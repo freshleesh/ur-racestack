@@ -43,3 +43,10 @@ crates/unicorn-slam-bench/scripts/paths.local.env
 cars/*/runs/
 cars/*/state/
 data/lap_analyzer_*.txt
+
+# local scratch and caches (12-22)
+scratch_tmp/
+scenario_f.json
+team/tools/loc_data/cache/
+team/tools/loc_data/curvemap/out/
+cars/*/ppc/

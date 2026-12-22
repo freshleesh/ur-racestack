@@ -96,6 +96,16 @@ slots:
         provides:
           - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 100}
           - {topic: /map, type: nav_msgs/msg/OccupancyGrid, hz: 0}
+      - id: mapper
+        name: Live mapping (UNICORN, Rust)
+        description: "Builds a 2D map while the car drives (unicorn_nodes lidar_mapper, Rust): GL-5 + IMU yaw rate + wheel speed, keyframe pose graph with loop closures. Stand still for the first second (gyro bias). Publishes live /map (1 Hz), /car_state/odom (20 Hz) and TF for the Race panel; saves locest/curves.npz, map.npz, grid/, map.pgm/yaml on Stop to cars/nuc14/runs/maps/<name>/."
+        nodes: [lidar_mapper]
+        launch: [ros2, run, unicorn_nodes, lidar_mapper, --ros-args, -p, min_range:=0.3, -p, publish_s:=1.0, -p, map_topic:=/map, -p, pose_topic:=/car_state/odom, -p, publish_tf:=true]
+        grace_s: 15
+        requires: [/scan, /imu/data_raw, /vesc/odom]
+        provides:
+          - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 20}
+          - {topic: /map, type: nav_msgs/msg/OccupancyGrid, hz: 0}
   # Control (2026-12-04): either controller writes the high-level command that the drive gate passes on.
   - id: control
     name: Controller
@@ -133,17 +143,30 @@ slots:
         name: MPPI (UNICORN)
         description: "unicorn-racing-2027 mppi-stack: sampling MPC on maps/${map}/raceline/raceline.csv with its own state estimator (sensor mounts from /tf_static); speed ${mppi_speed_scale} x raceline, capped at ${max_auto_speed} m/s. Avoids what the Obstacle map module sees. Keep the car still ~2 s after Start."
         nodes: [mppi, state_estimator, obstacle_adapter]
-        launch: [ros2, launch, unicorn_mppi, racestack.launch.py, "map:=${map}", "maps_root:=/work/unicorn-rs/cars/nuc14/maps", "speed_scale:=${mppi_speed_scale}", "speed_max:=${max_auto_speed}"]
+        launch: [ros2, launch, unicorn_mppi, racestack.launch.py, "map:=${map}", "maps_root:=/work/unicorn-rs/cars/nuc14/maps", "speed_scale:=${mppi_speed_scale}", "speed_max:=${max_auto_speed}", "friction:=true", "candidates:=true"]
         grace_s: 15
         requires: [/car_state/odom, /imu/data, /vesc/odom]
         provides:
           - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
           - {topic: /state_estimator/odom, type: nav_msgs/msg/Odometry, hz: 100}
+      - id: gap_mpcc
+        name: GAP MPCC (DRIVE)
+        description: "gap-MPCC + independent command selector. Starts DISABLED; valid localization, scan, wheel/servo and Perception inputs required. Enable separately in TUNE & MAPS only after vehicle checks. 1 m/s cap; no automatic re-arm after faults."
+        nodes: [gap_mpcc/controller, command_selector]
+        launch: [bash, /work/gap_mpcc_runtime/install/gap_mpcc_node/share/gap_mpcc_node/scripts/ur_pit_drive.sh, "${map}"]
+        grace_s: 60
+        requires: [/car_state/odom, /scan, /vesc/odom, /vesc/arbiter/state, /tracking/obstacles, /tf_static]
+        provides:
+          - {topic: /vesc/high_level/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 50}
+          - {topic: /gap_mpcc/drive_raw, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 20}
+          - {topic: /gap_mpcc/drive_candidate, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 20}
+          - {topic: /gap_mpcc/status, type: std_msgs/msg/String, hz: 20}
+          - {topic: /control/selection_status, type: std_msgs/msg/String, hz: 10}
   # Planning (2026-12-04): either block publishes /behavior_strategy (local_wpnts = the path to follow).
   - id: planning
     name: Planning
     layer: planning
-    active: astar
+    active: astar_demo
     description: "Local path on /behavior_strategy. racestack: state machine + spliners (overtaking, static avoidance); UNICORN: A* on the raceline's Frenet frame around raw lidar points (team/crates/unicorn-astar)."
     variants:
       - id: racestack
@@ -157,14 +180,46 @@ slots:
           - {topic: /state_machine, type: std_msgs/msg/String}
       - id: astar
         name: A* local planner (UNICORN)
-        description: "Stays on the raceline (cost = lateral offset), steps around the obstacle map's points (raw scan while it is missing) inflated as a Frenet teardrop; smaller margins when nothing gets through, then a stop before the block. State on /astar/state, path on /astar/path."
+        description: "Periodic minimum-curvature (Blue, kappa_ref=true) inside the A* free corridor with friction-ellipse speed profile. State on /astar/state, path on /astar/path."
         nodes: [astar_planner]
-        launch: [ros2, run, unicorn_nodes, astar_planner]
+        launch: [ros2, run, unicorn_nodes, astar_planner, --ros-args, -p, periodic:=true, -p, min_curvature:=true, -p, kappa_ref:=true, -p, speed_profile:=true, -p, w_offset_mc:=0.0, -p, bound_extra:=0.0, -p, wall_margin:=0.05, -p, w_prev_qp:=0.1]
         grace_s: 10
         requires: [/global_waypoints, /car_state/odom, /scan, /obstacle_map/static, /obstacle_map/walls]
         provides:
           - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 40}
           - {topic: /astar/state, type: std_msgs/msg/String, hz: 40}
+      - id: astar_demo
+        name: A* Demo C (Safe Corner + Punchy Straight)
+        description: "Always-on A* demo preset: circular red core (obs 0.05, wall 0.05) + wide brown teardrop soft zone (soft_sigma 0.16, w_soft 8.0, near_tight 0.55, w_near_wall 0.80) + 3.7/4.0/3.2 speed profile."
+        nodes: [astar_planner]
+        launch: [ros2, run, unicorn_nodes, astar_planner, --ros-args, -p, periodic:=true, -p, min_curvature:=true, -p, kappa_ref:=true, -p, speed_profile:=true, -p, w_offset_mc:=0.0, -p, bound_extra:=0.0, -p, a_lat_max:=3.7, -p, a_acc:=4.0, -p, a_brake:=3.2, -p, v_max:=7.0, -p, wall_margin:=0.05, -p, obstacle_margin:=0.05, -p, soft_sigma:=0.16, -p, w_soft:=8.0, -p, near_tight:=0.55, -p, w_near_wall:=0.80, -p, "margin_steps:=1,0.6,0.3,0", -p, w_prev:=0.6, -p, w_prev_qp:=0.25, -p, stop_margin:=0.45]
+        grace_s: 10
+        requires: [/global_waypoints, /car_state/odom, /scan, /obstacle_map/static, /obstacle_map/walls]
+        provides:
+          - {topic: /behavior_strategy, type: ur_msgs/msg/BehaviorStrategy, hz: 40}
+          - {topic: /astar/state, type: std_msgs/msg/String, hz: 40}
+  - id: ilc
+    name: Lap learning ILC
+    layer: tools
+    active: frozen
+    description: "Curvature correction /ilc/kappa per raceline position. Use Learn & Save (Planning OFF) to train maps/${map}/ilc_kappa.csv, then Frozen (Demo / A*) to apply read-only in A* mode with |d| fade."
+    variants:
+      - id: learn
+        name: Learn & Save (Raceline)
+        description: "Learns while Planning is OFF (gain 0.3, lead 1.5 m, smooth 1 m, max 0.3 1/m) and auto-saves to maps/${map}/ilc_kappa.csv after each learned lap."
+        nodes: [ilc]
+        launch: [ros2, run, unicorn_nodes, ilc, --ros-args, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv", -p, "save_path:=/work/unicorn-rs/cars/nuc14/maps/${map}/ilc_kappa.csv", -p, gain:=0.15, -p, lead_time:=0.40, -p, smooth_m:=1.5, -p, max:=0.14]
+        requires: [/vesc/high_level/ackermann_cmd]
+        provides:
+          - {topic: /ilc/kappa, type: std_msgs/msg/Float64MultiArray}
+      - id: frozen
+        name: Frozen (Demo / A*)
+        description: "Loads saved maps/${map}/ilc_kappa.csv read-only (freeze=true). ff_controller applies it in raceline & A* mode via s_glob with |d| fade (100% <= 0.10 m, 0% >= 0.30 m)."
+        nodes: [ilc]
+        launch: [ros2, run, unicorn_nodes, ilc, --ros-args, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv", -p, "load_path:=/work/unicorn-rs/cars/nuc14/maps/${map}/ilc_kappa.csv", -p, freeze:=true]
+        requires: [/vesc/high_level/ackermann_cmd]
+        provides:
+          - {topic: /ilc/kappa, type: std_msgs/msg/Float64MultiArray}
 modules:
   - id: vesc
     name: VESC
@@ -219,7 +274,7 @@ modules:
     layer: perception
     description: "Lidar points that are not the map's walls, kept until the lidar sees through them (seen in 3 scans = an obstacle, seen through in 3 = gone); static until a part of it is seen through, then dynamic and not kept. Points beyond the walls ignored. For the A* planner (static/dynamic/walls clouds) and as ur_msgs obstacles."
     nodes: [obstacle_map]
-    launch: [ros2, run, unicorn_nodes, obstacle_map]
+    launch: [ros2, run, unicorn_nodes, obstacle_map, --ros-args, -p, scan_range_min:=0.15]
     requires: [/scan, /map, /car_state/odom, /global_waypoints]
     provides:
       - {topic: /obstacle_map/static, type: sensor_msgs/msg/PointCloud2, hz: 40}
@@ -257,25 +312,6 @@ modules:
     layer: tools
     description: racestack messages -> standard topics (raceline, state, paths, obstacles, laps), when the racing stack runs.
     launch: ["${ur_pit_bin}/ur_pit_adapter"]
-  - id: ilc
-    name: Lap learning ILC (UNICORN)
-    layer: tools
-    description: "Learns a curvature correction per raceline position from each lap's lateral error (gain 0.3, lead 1.5 m, smoothed 1 m, max 0.3 1/m) -> /ilc/kappa; ff_controller adds it while it follows the raceline (ff param ilc). Restart this module to forget what it learned. It also learns localization errors that repeat at a place."
-    nodes: [ilc]
-    launch: [ros2, run, unicorn_nodes, ilc, --ros-args, -p, "raceline:=/work/unicorn-rs/cars/nuc14/maps/${map}/raceline/raceline.csv"]
-    requires: [/vesc/high_level/ackermann_cmd]   # ff's output; the board does not watch /ff/debug, which showed blocked
-    provides:
-      - {topic: /ilc/kappa, type: std_msgs/msg/Float64MultiArray}
-  - id: mapper
-    name: Live mapping (UNICORN)
-    layer: tools
-    description: "Builds a 2D map while the car drives (team/crates/unicorn-mapper, the Rust port of locest.mapper): GL-5 + IMU yaw rate + wheel speed, keyframe pose graph with loop closures; no localization needed. Stand still for the first second (gyro bias). /mapper/map (grid, every 2 s), /mapper/pose, /mapper/state. Saved on stop (and on /mapper/save) to cars/nuc14/runs/maps/<name>/: map.npz for the curve tools, trajectory.txt, map.pgm/yaml."
-    nodes: [lidar_mapper]
-    launch: [ros2, run, unicorn_nodes, lidar_mapper, --ros-args, -p, min_range:=0.3]
-    requires: [/scan, /imu/data_raw, /vesc/odom]
-    provides:
-      - {topic: /mapper/map, type: nav_msgs/msg/OccupancyGrid}
-      - {topic: /mapper/pose, type: nav_msgs/msg/Odometry, hz: 20}
   - id: vehid
     name: Vehicle model (UNICORN)
     layer: tools
@@ -287,6 +323,7 @@ modules:
       - {topic: /vehid/estimate, type: std_msgs/msg/String}
 
 tunable_params:
+  - {id: gap_enabled, node: /command_selector, param: gap_enabled, label: GAP drive enabled (restart or fault resets OFF), type: bool, allow_while_moving: true}
   # Live in the nodes (parameter events). Speed limit may change while driving; controller gains only when stopped.
   - {id: submap, node: /locest, param: est.two_sub_L, label: locest submap (m driven), type: float, min: 3.0, max: 40.0, step: 1.0, allow_while_moving: true}
   - {id: scan_range, node: /locest, param: est.max_range, label: locest scan range (m), type: float, min: 2.0, max: 25.0, step: 0.5, allow_while_moving: true}

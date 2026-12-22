@@ -104,6 +104,7 @@ fn main() -> NodeResult {
         moved_range: f64_or(&y, "moved_range", d.moved_range),
         moved_min_hits: i64_or(&y, "moved_min_hits", i64::from(d.moved_min_hits)).max(1) as u32,
     };
+    let range_min = f64_or(&y, "scan_range_min", 0.15);
     let range_max = f64_or(&y, "scan_range_max", 12.0); // the A* plans 12 m ahead
     let odom_t = str_or(&y, "odom_topic", "/car_state/odom");
     let (scan_t, map_t, wp_t) = (
@@ -184,7 +185,7 @@ fn main() -> NodeResult {
             angle_min: f64::from(m.angle_min),
             angle_inc: f64::from(m.angle_increment),
             ranges: &m.ranges,
-            range_min: f64::from(m.range_min).max(0.05),
+            range_min: f64::from(m.range_min).max(range_min),
             range_max: f64::from(m.range_max).min(range_max),
             speed: st.speed,
             scan_time: f64::from(m.scan_time.max(0.0)),

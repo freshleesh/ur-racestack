@@ -88,6 +88,10 @@ pub struct FFController {
     g_tg: Option<Vec<f64>>,
     /// ILC table (bin spacing, values over one lap); None = off
     pub ilc: Option<(f64, Vec<f64>)>,
+    /// Optional global arc-length override for ILC lookup (used when `line` is a local A* path).
+    pub ilc_s_override: Option<f64>,
+    /// Multiplier in [0, 1] on the ILC curvature correction (fades out during obstacle avoidance).
+    pub ilc_weight: f64,
     pub hint: Option<usize>,
     pub delta: f64,
     pub v_cmd: f64,
@@ -95,7 +99,7 @@ pub struct FFController {
 
 impl FFController {
     pub fn new(line: Raceline, p: Params, g: f64) -> Self {
-        Self { p, line, g, g_tv: None, g_tg: None, ilc: None, hint: None, delta: 0.0, v_cmd: 0.0 }
+        Self { p, line, g, g_tv: None, g_tg: None, ilc: None, ilc_s_override: None, ilc_weight: 1.0, hint: None, delta: 0.0, v_cmd: 0.0 }
     }
 
     /// Speed -> steering gain table; fewer than 2 points or unequal lengths = off.
@@ -178,8 +182,9 @@ impl FFController {
             let dk = (self.line.at(sp + h, Field::Kappa) - self.line.at(sp - h, Field::Kappa)) / (2.0 * h);
             k_ff += self.p.slip_ff * self.slip_k(k0) * vv * vv * dk;
         }
-        if self.ilc.as_ref().is_some_and(|(_, k)| k.len() > 1) {
-            k_ff += self.ilc_at(s + vv * pre);
+        if self.ilc_weight > 0.0 && self.ilc.as_ref().is_some_and(|(_, k)| k.len() > 1) {
+            let s_ilc = self.ilc_s_override.unwrap_or(s);
+            k_ff += self.ilc_weight * self.ilc_at(s_ilc + vv * pre);
         }
         if slip_any || self.p.slip_offset != 0.0 {
             let kl = self.line.at(s, Field::Kappa);
@@ -251,5 +256,23 @@ mod tests {
         assert!((c.g_table(2.25) - 0.74).abs() < 1e-12);
         assert!((c.g_table(6.5) - (0.47 + (0.47 - 0.74) / 3.75 * 0.5)).abs() < 1e-12);
         assert_eq!(c.g_table(100.0), 0.4);
+    }
+
+    #[test]
+    fn ilc_s_override_and_weight_scale_feed_forward() {
+        let mut c = FFController::new(circle(5.0, 400), Params { l: 0.33, ff_preview: Some(0.0), steer_rate: 1e6, ..Default::default() }, 1.0);
+        // 10 bins of 1.0 m: bin 5 has +0.20 1/m, all others 0
+        let mut tbl = vec![0.0; 10];
+        tbl[5] = 0.20;
+        c.ilc = Some((1.0, tbl));
+        c.ilc_s_override = Some(5.0);
+        c.ilc_weight = 1.0;
+        let o_full = c.step(5.0, 0.0, std::f64::consts::FRAC_PI_2, 2.0, 0.02);
+        c.ilc_weight = 0.5;
+        let o_half = c.step(5.0, 0.0, std::f64::consts::FRAC_PI_2, 2.0, 0.02);
+        c.ilc_weight = 0.0;
+        let o_zero = c.step(5.0, 0.0, std::f64::consts::FRAC_PI_2, 2.0, 0.02);
+        assert!((o_full.kappa_ff - o_zero.kappa_ff - 0.20).abs() < 1e-9);
+        assert!((o_half.kappa_ff - o_zero.kappa_ff - 0.10).abs() < 1e-9);
     }
 }

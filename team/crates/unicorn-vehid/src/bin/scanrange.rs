@@ -1,0 +1,82 @@
+//! How far the 2D lidar actually sees in a bag: per-scan farthest return, and the intensity of the returns per
+//! 1 m range bin (does the intensity fall to the detection floor before range_max?).
+//!
+//!     scanrange <bag> [--topic /scan]
+
+use std::path::PathBuf;
+use unicorn_vehid::bag::{for_each, Cdr};
+
+fn f32s(c: &mut Cdr) -> Option<Vec<f32>> {
+    let n = c.u32()? as usize;
+    (0..n).map(|_| Some(f32::from_le_bytes(c.take(4)?.try_into().ok()?))).collect()
+}
+
+fn main() {
+    let a: Vec<String> = std::env::args().skip(1).collect();
+    let Some(bag) = a.first().map(PathBuf::from) else {
+        eprintln!("usage: scanrange <bag> [--topic /scan]");
+        std::process::exit(2);
+    };
+    let topic = a.iter().position(|x| x == "--topic").and_then(|i| a.get(i + 1)).cloned().unwrap_or("/scan".into());
+    const NB: usize = 26;
+    let mut bins: Vec<Vec<f32>> = vec![vec![]; NB];
+    let mut far: Vec<f32> = vec![];
+    let (mut n_scans, mut range_max, mut beams, mut inf) = (0usize, 0f32, 0usize, 0usize);
+    let mut top: Vec<(f32, f32, f64)> = vec![];
+    let r = for_each(&bag, &[topic.as_str()], |_, t, b| {
+        let Some(mut c) = Cdr::new(b) else { return };
+        let Some(_) = c.header() else { return };
+        let mut h = [0f32; 7];
+        for v in h.iter_mut() {
+            match c.take(4).and_then(|x| x.try_into().ok()) {
+                Some(x) => *v = f32::from_le_bytes(x),
+                None => return,
+            }
+        }
+        range_max = h[6];
+        let (Some(rg), Some(it)) = (f32s(&mut c), f32s(&mut c)) else { return };
+        n_scans += 1;
+        let mut mx = 0f32;
+        for (i, &r) in rg.iter().enumerate() {
+            beams += 1;
+            if !r.is_finite() || r <= 0.0 {
+                inf += 1;
+                continue;
+            }
+            mx = mx.max(r);
+            let k = (r as usize).min(NB - 1);
+            if bins[k].len() < 200_000 {
+                bins[k].push(it.get(i).copied().unwrap_or(f32::NAN));
+            }
+            if r > 6.0 {
+                top.push((r, it.get(i).copied().unwrap_or(f32::NAN), t));
+            }
+        }
+        far.push(mx);
+    });
+    if let Err(e) = r {
+        eprintln!("error: {e}");
+        std::process::exit(1);
+    }
+    if n_scans == 0 {
+        eprintln!("no {topic} messages");
+        std::process::exit(1);
+    }
+    far.sort_by(f32::total_cmp);
+    let q = |p: f64| far[((far.len() - 1) as f64 * p) as usize];
+    println!("{n_scans} scans, range_max {range_max} m, {:.1} % of beams no return", 100.0 * inf as f64 / beams as f64);
+    println!("farthest return per scan: median {:.2}  p90 {:.2}  p99 {:.2}  max {:.2} m", q(0.5), q(0.9), q(0.99), q(1.0));
+    println!(" range bin   returns   intensity p5 / median / p95");
+    for (k, v) in bins.iter_mut().enumerate() {
+        if v.is_empty() {
+            continue;
+        }
+        v.sort_by(f32::total_cmp);
+        let p = |x: f64| v[((v.len() - 1) as f64 * x) as usize];
+        println!(" {k:2}-{:2} m   {:8}   {:6.1} / {:6.1} / {:6.1}", k + 1, v.len(), p(0.05), p(0.5), p(0.95));
+    }
+    top.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (r, i, t) in top.iter().take(5) {
+        println!("far: {r:.2} m intensity {i:.0} at t {t:.2}");
+    }
+}

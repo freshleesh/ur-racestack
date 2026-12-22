@@ -51,3 +51,11 @@ required-features = ["bag"]
 [[bin]]
 name = "runseries"
 required-features = ["bag"]
+
+[[bin]]
+name = "scanrange"
+required-features = ["bag"]
+
+[[bin]]
+name = "topicstat"
+required-features = ["bag"]

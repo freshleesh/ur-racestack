@@ -4,9 +4,10 @@
 //! In : `/scan`, `/imu/data_raw` (yaw rate about base z through the static TF base_link -> imu_link), `/vesc/odom`
 //!      (wheel speed), `/tf_static` (laser pose, IMU mount), `/mapper/save` (std_msgs/String: save now; the text is
 //!      the name, empty = a time stamp).
-//! Out: `/mapper/map` (OccupancyGrid at `grid_res`, occupied 100, the rest 0; every `publish_s`), `/mapper/pose`
-//!      (Odometry in the map frame = the start pose), `/mapper/state` (JSON: keyframes, loops, wheel scale, gyro bias,
-//!      backlog, last render ms).
+//! Out: `map_topic` (`/mapper/map` by default; `/map` in ur-pit for the Race panel: OccupancyGrid at `grid_res`,
+//!      occupied 100, the rest 0; every `publish_s`), `pose_topic` (`/mapper/pose` by default; `/car_state/odom` in
+//!      ur-pit: Odometry in the map frame = the start pose), optional `/tf` `map -> base_link` (`publish_tf`),
+//!      `/mapper/state` (JSON: keyframes, loops, wheel scale, gyro bias, backlog, last render ms).
 //! On exit (SIGINT, ur-pit stop) the map is finished (last optimization) and saved to `out_dir`/<name>/ as a map
 //! folder locest can use: locest/curves.npz (track boundaries: unicorn-curvemap extract -> refine -> deloop),
 //! locest/map.npz (cells, res, nodes, scale), grid/<name>.pgm/yaml (walls from the curves) and grid/trajectory.txt;
@@ -154,8 +155,15 @@ fn main() -> NodeResult {
     let out_dir = std::path::PathBuf::from(str_or(&y, "out_dir", "/work/unicorn-rs/cars/nuc14/runs/maps"));
     let grid_res = f64_or(&y, "grid_res", 0.05);
     let publish_s = f64_or(&y, "publish_s", 2.0).max(0.2);
+    let map_topic = str_or(&y, "map_topic", "/mapper/map");
+    let pose_topic = str_or(&y, "pose_topic", "/mapper/pose");
+    let publish_tf = y.get("publish_tf").and_then(serde_yaml::Value::as_bool).unwrap_or(false);
     let logger = node.logger().to_owned();
-    r2r::log_info!(&logger, "lidar_mapper: /scan + /imu/data_raw + /vesc/odom -> /mapper/*; saves to {}; {p:?}", out_dir.display());
+    r2r::log_info!(
+        &logger,
+        "lidar_mapper: /scan + /imu/data_raw + /vesc/odom -> map:{map_topic} pose:{pose_topic} tf:{publish_tf}; saves to {}; {p:?}",
+        out_dir.display()
+    );
 
     // the mapping thread
     let (tx, rx) = mpsc::channel::<Msg>();
@@ -165,7 +173,7 @@ fn main() -> NodeResult {
         std::thread::spawn(move || {
             let mut m: Option<Mapper> = None;
             let mut early: Vec<Msg> = vec![];
-            let mut last_pub = Instant::now();
+            let mut last_pub = Instant::now() - Duration::from_secs_f64(publish_s);
             let stamp_name = || format!("live_{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()));
             let feed = |mm: &mut Mapper, msg: Msg| match msg {
                 Msg::Imu(t, w) => mm.push_imu(t, w),
@@ -239,15 +247,18 @@ fn main() -> NodeResult {
     let spawner = pool.spawner();
     // mounts from /tf_static: laser (x, y, yaw) and the IMU's z row (base z in the IMU frame)
     let mounts: Rc<RefCell<(Option<[f64; 3]>, Option<[f64; 3]>, bool)>> = Rc::new(RefCell::new((None, None, false)));
+    let twist_now: Rc<RefCell<(f64, f64)>> = Rc::new(RefCell::new((0.0, 0.0)));
     let (mt, txc, lgt) = (mounts.clone(), tx.clone(), logger.clone());
     on_msg::<TFMessage, _>(&mut node, &spawner, "/tf_static", tf::static_qos(), move |m| {
         let mut st = mt.borrow_mut();
         for t in &m.transforms {
+            let parent = t.header.frame_id.trim_start_matches('/');
+            let child = t.child_frame_id.trim_start_matches('/');
             let q = &t.transform.rotation;
-            if t.header.frame_id == "base_link" && t.child_frame_id == "imu_link" {
+            if parent == "base_link" && child == "imu_link" {
                 st.1 = Some([2.0 * (q.x * q.z - q.y * q.w), 2.0 * (q.y * q.z + q.x * q.w), 1.0 - 2.0 * (q.x * q.x + q.y * q.y)]);
             }
-            if t.header.frame_id == "base_link" && (t.child_frame_id == "laser" || t.child_frame_id == "gl5_laser") {
+            if parent == "base_link" && (child == "laser" || child == "gl5_laser") {
                 let yaw = (2.0 * (q.w * q.z + q.x * q.y)).atan2(1.0 - 2.0 * (q.y * q.y + q.z * q.z));
                 st.0 = Some([t.transform.translation.x, t.transform.translation.y, yaw]);
             }
@@ -258,15 +269,19 @@ fn main() -> NodeResult {
             txc.send(Msg::Start(l)).ok();
         }
     })?;
-    let (mt, txc) = (mounts.clone(), tx.clone());
-    on_msg::<Imu, _>(&mut node, &spawner, &str_or(&y, "imu_topic", "/imu/data_raw"), sensor_qos(), move |m| {
+    let (mt, txc, tw) = (mounts.clone(), tx.clone(), twist_now.clone());
+    on_msg::<Imu, _>(&mut node, &spawner, &str_or(&y, "imu_topic", "/imu/data_raw"), sensor_qos().keep_last(100), move |m| {
         let Some(row) = mt.borrow().1 else { return };
         let w = &m.angular_velocity;
-        txc.send(Msg::Imu(convert::stamp_secs(&m.header.stamp), row[0] * w.x + row[1] * w.y + row[2] * w.z)).ok();
+        let wz = row[0] * w.x + row[1] * w.y + row[2] * w.z;
+        tw.borrow_mut().1 = wz;
+        txc.send(Msg::Imu(convert::stamp_secs(&m.header.stamp), wz)).ok();
     })?;
-    let txc = tx.clone();
-    on_msg::<Odometry, _>(&mut node, &spawner, &str_or(&y, "odom_topic", "/vesc/odom"), sensor_qos(), move |m| {
-        txc.send(Msg::Odom(convert::stamp_secs(&m.header.stamp), m.twist.twist.linear.x)).ok();
+    let (txc, tw) = (tx.clone(), twist_now.clone());
+    on_msg::<Odometry, _>(&mut node, &spawner, &str_or(&y, "odom_topic", "/vesc/odom"), sensor_qos().keep_last(100), move |m| {
+        let v = m.twist.twist.linear.x;
+        tw.borrow_mut().0 = v;
+        txc.send(Msg::Odom(convert::stamp_secs(&m.header.stamp), v)).ok();
     })?;
     let txc = tx.clone();
     on_msg::<LaserScan, _>(&mut node, &spawner, &str_or(&y, "scan_topic", "/scan"), sensor_qos(), move |m| {
@@ -283,25 +298,34 @@ fn main() -> NodeResult {
     on_msg::<StringMsg, _>(&mut node, &spawner, "/mapper/save", QosProfile::default(), move |m| {
         txc.send(Msg::Save(m.data)).ok();
     })?;
-    let pub_map = node.create_publisher::<OccupancyGrid>("/mapper/map", latched_qos())?;
-    let pub_pose = node.create_publisher::<Odometry>("/mapper/pose", QosProfile::default())?;
+    let pub_map = node.create_publisher::<OccupancyGrid>(&map_topic, latched_qos())?;
+    let pub_pose = node.create_publisher::<Odometry>(&pose_topic, QosProfile::default())?;
+    let pub_tf = if publish_tf { Some(node.create_publisher::<TFMessage>("/tf", tf::dynamic_qos())?) } else { None };
     let pub_state = node.create_publisher::<StringMsg>("/mapper/state", QosProfile::default())?;
-    let o = out.clone();
+    let (o, tw) = (out.clone(), twist_now.clone());
     on_timer(&mut node, &spawner, Duration::from_millis(50), move || {
         let Ok(mut o) = o.lock() else { return };
         if let Some((t, x)) = o.pose {
+            let stamp = convert::stamp_of(t);
             let mut pose = PoseMsg::default();
             pose.position.x = x[0];
             pose.position.y = x[1];
             pose.orientation = quat_from_yaw(x[2]);
+            let (vx, wz) = *tw.borrow();
+            let mut twist = Twist::default();
+            twist.linear.x = vx;
+            twist.angular.z = wz;
             pub_pose
                 .publish(&Odometry {
-                    header: Header { stamp: convert::stamp_of(t), frame_id: "map".into() },
+                    header: Header { stamp: stamp.clone(), frame_id: "map".into() },
                     child_frame_id: "base_link".into(),
                     pose: PoseWithCovariance { pose, ..Default::default() },
-                    twist: TwistWithCovariance { twist: Twist::default(), ..Default::default() },
+                    twist: TwistWithCovariance { twist, ..Default::default() },
                 })
                 .ok();
+            if let Some(tf_pub) = pub_tf.as_ref() {
+                tf_pub.publish(&TFMessage { transforms: vec![tf::stamped(&stamp, "map", "base_link", x[0], x[1], x[2])] }).ok();
+            }
         }
         if o.fresh_grid {
             o.fresh_grid = false;

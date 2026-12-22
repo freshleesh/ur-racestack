@@ -16,3 +16,7 @@ unicorn-vehid = { path = "../unicorn-vehid", optional = true }
 [[bin]]
 name = "locreplay"
 required-features = ["bag"]
+
+[[bin]]
+name = "locdiag"
+required-features = ["bag"]
