@@ -1211,6 +1211,10 @@ name = "unicorn-ff"
 version = "0.1.0"
 
 [[package]]
+name = "unicorn-ggv"
+version = "0.1.0"
+
+[[package]]
 name = "unicorn-globalplan"
 version = "0.1.0"
 dependencies = [
@@ -1272,6 +1276,7 @@ dependencies = [
  "unicorn-core",
  "unicorn-curvemap",
  "unicorn-ff",
+ "unicorn-ggv",
  "unicorn-globalplan",
  "unicorn-ilc",
  "unicorn-locest",
@@ -1410,6 +1415,7 @@ dependencies = [
 name = "unicorn-vehid"
 version = "0.1.0"
 dependencies = [
+ "unicorn-ggv",
  "unicorn-ilc",
  "unicorn-obsmap",
 ]

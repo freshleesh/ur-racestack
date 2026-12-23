@@ -1,0 +1,8 @@
+[package]
+name = "unicorn-ggv"
+description = "UNICORN Racing: online lateral grip envelope (a_y limit per speed, left / right) and the speed profile it allows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

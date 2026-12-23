@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 unicorn-obsmap = { path = "../unicorn-obsmap" }
 unicorn-ilc = { path = "../unicorn-ilc" }
+unicorn-ggv = { path = "../unicorn-ggv" }
 mcap = { version = "0.26", optional = true }
 memmap2 = { version = "0.9", optional = true }
 serde_json = { workspace = true, optional = true }
@@ -63,4 +64,16 @@ required-features = ["bag"]
 
 [[bin]]
 name = "ilcspeed"
+required-features = ["bag"]
+
+[[bin]]
+name = "ffdump"
+required-features = ["bag"]
+
+[[bin]]
+name = "planeval"
+required-features = ["bag"]
+
+[[bin]]
+name = "ggvreplay"
 required-features = ["bag"]
