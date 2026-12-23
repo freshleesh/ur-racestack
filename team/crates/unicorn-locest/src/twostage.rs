@@ -167,7 +167,8 @@ impl TwoStage {
         self.last_t = Some(t);
         self.xo = xo;
         self.vhist.push((t, xo));
-        self.vhist.retain(|h| t - h.0 <= 0.1);
+        let win = p.odo.speed_window;
+        self.vhist.retain(|h| t - h.0 <= win);
         // T from the start pose at the first scan
         let map = self.map.get_or_insert_with(|| {
             let p0 = &p.predict;

@@ -56,6 +56,9 @@ pub struct OdoParams {
     /// scan for 0.5 s at every launch (2026-12-23 test).
     pub launch_frac: f64,
     pub launch_vmax: f64,
+    /// window [s] of the LO's own speed (mode 1): it is the start guess of the next ICP, and on a straight the ICP
+    /// adds nothing along the track, so its noise feeds back (0.1 s = 4 scans: +-5 cm jumps, 2026-12-23)
+    pub speed_window: f64,
 }
 
 /// ③ lidar odometry.
@@ -159,7 +162,7 @@ impl Default for Params {
         Self {
             predict: PredictParams { sig_v0: 0.03, sig_vk: 0.02, sig_lat0: 0.05, sig_latk: 0.03, sig_w0: 0.03, sig_wk: 0.03, p0_pos: 0.05, p0_yaw: 1.0, wheel_cur: true, wheel_c0: -0.038, wheel_cp: 0.0032, wheel_cn: 0.0034 },
             scan: ScanParams { min_range: 0.15, max_range: 12.0, beam_step: 4, deskew: true, use_scan: true, scan_dt: 0.0 },
-            odo: OdoParams { mode: 1, pred_sig: 0.5, sig_w0: 0.012, sig_wk: 0.005, hint_wmax: 1e9, launch_frac: 0.0, launch_vmax: 3.0 },
+            odo: OdoParams { mode: 1, pred_sig: 0.5, sig_w0: 0.012, sig_wk: 0.005, hint_wmax: 1e9, launch_frac: 0.0, launch_vmax: 3.0, speed_window: 0.1 },
             lo: LoParams {
                 sub_t: 5.0,
                 sub_l: 7.0,
@@ -283,6 +286,7 @@ impl Params {
             "two_hint_wmax" => od.hint_wmax = f,
             "two_launch_frac" => od.launch_frac = f,
             "two_launch_vmax" => od.launch_vmax = f,
+            "two_speed_window" => od.speed_window = f,
             // ③ lidar odometry
             "two_sub_T" | "two_sub_t" => lo.sub_t = f,
             "two_sub_L" | "two_sub_l" => lo.sub_l = f,
