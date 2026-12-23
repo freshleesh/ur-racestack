@@ -7,6 +7,8 @@
 //!         [--trace out.txt] (every pose after every IMU sample as f64 bits: two builds compared bit for bit)
 //!         [--hint cmd | --hint-plan wp.csv] (speed hint for two_odo 3: /vesc/high_level/ackermann_cmd speed, or the
 //!         planned speed of the nearest waypoint "x,y,v" to the recorded pose)
+//!         [--kick t,dx,dy,dyaw_deg] (at t s after the start, move the estimate that far, car frame: recovery test)
+//!         [--init-offset dx,dy,dyaw_deg] (start that far from the recorded pose, car frame)
 //!         [--diag out.csv] (per scan: what pins the position along / across the car, see pipeline::ScanDiag)
 //!         [--min-range 0.3] [--max-range 12] [--imu-topic /imu/data_raw] [--imu-frame imu_link]
 
@@ -207,6 +209,8 @@ fn main() {
     let mut fits: Vec<f64> = vec![];
     let mut upd_moving: Vec<f64> = vec![];
     let mut t_start: Option<f64> = None;
+    let kick: Option<Vec<f64>> = get("--kick").map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect::<Vec<f64>>()).filter(|v| v.len() == 4);
+    let mut kicked = false;
     // --trace: every pose after every IMU sample as raw f64 bits (bit-exact comparison of two builds)
     let trace_path = get("--trace");
     let mut trace = String::new();
@@ -220,11 +224,31 @@ fn main() {
             Ev::Scan(s) => pl.on_scan(s),
             Ev::Hint(t, v) => pl.on_speed_hint(t, v),
             Ev::Imu(t, w3, a3) => {
+                if let (Some(ts0), Some(k)) = (t_start, kick.as_ref()) {
+                    if !kicked && t - ts0 >= k[0] {
+                        kicked = true;
+                        if let Some(e) = pl.est.as_mut() {
+                            let (s, c) = e.x[2].sin_cos();
+                            let target = [e.x[0] + c * k[1] - s * k[2], e.x[1] + s * k[1] + c * k[2], e.x[2] + k[3].to_radians()];
+                            let corr = unicorn_locest::compose(&target, &unicorn_locest::inverse(&e.x));
+                            e.kick(&corr);
+                            eprintln!("kick at {:.1} s: {:?}", k[0], &k[1..]);
+                        }
+                    }
+                }
                 let Some(st) = pl.on_imu(t, w3, a3) else {
                     // start from the recorded node's first pose after the bias (as init_from)
                     if let (None, Some(b)) = (pl.est.as_ref(), pl.bias) {
                         if let Some(&(tr, x0)) = first_ref.iter().find(|r| r.0 >= t) {
                             if tr - t < 0.05 {
+                                // --init-offset dx,dy,dyaw_deg (in the car frame): a wrong initial pose on purpose
+                                let off: Vec<f64> = get("--init-offset").map_or(vec![], |v| v.split(',').filter_map(|x| x.parse().ok()).collect());
+                                let x0 = if off.len() == 3 {
+                                    let (s, c) = x0[2].sin_cos();
+                                    [x0[0] + c * off[0] - s * off[1], x0[1] + s * off[0] + c * off[1], x0[2] + off[2].to_radians()]
+                                } else {
+                                    x0
+                                };
                                 pl.start(x0).unwrap();
                                 t_start = Some(t);
                                 eprintln!("started at {:.2} s from the recorded pose {x0:?}, gyro bias {:+.3} deg/s", t - first_ref[0].0, b.to_degrees());

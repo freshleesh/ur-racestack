@@ -130,6 +130,17 @@ pub struct MapFilterParams {
     pub map_yaw: f64,
     /// map error correlation time [s] (0: independent per measurement)
     pub map_tau: f64,
+    /// Recovery (2026-12-23, 0 = off): after `reloc_scans` scans in a row with a map fit below `reloc_fit`, search T
+    /// over +-`reloc_yaw` deg (step `reloc_yaw_step`) about the car and +-`reloc_xy` m (step `reloc_xy_step`), take the
+    /// best fit if it beats the current one by `reloc_gain` and is at least 0.5, and restart P_T there. A heading
+    /// error of 8-10 deg grew to 1-1.4 m for 6-12 s before (kick test on bag_1797993266).
+    pub reloc_fit: f64,
+    pub reloc_scans: usize,
+    pub reloc_yaw: f64,
+    pub reloc_yaw_step: f64,
+    pub reloc_xy: f64,
+    pub reloc_xy_step: f64,
+    pub reloc_gain: f64,
 }
 
 #[derive(Debug, Clone)]
@@ -186,7 +197,21 @@ impl Default for Params {
                 max_step_yaw: 0.05,
                 min_used: 30,
             },
-            map: MapFilterParams { every: 1, q_xy: 0.02, q_yaw: 0.5, map_xy: 0.01, map_yaw: 0.2, map_tau: 0.0 },
+            map: MapFilterParams {
+                every: 1,
+                q_xy: 0.02,
+                q_yaw: 0.5,
+                map_xy: 0.01,
+                map_yaw: 0.2,
+                map_tau: 0.0,
+                reloc_fit: 0.0,
+                reloc_scans: 5,
+                reloc_yaw: 15.0,
+                reloc_yaw_step: 2.5,
+                reloc_xy: 0.4,
+                reloc_xy_step: 0.2,
+                reloc_gain: 0.15,
+            },
         }
     }
 }
@@ -300,6 +325,13 @@ impl Params {
             "two_map_xy" => mp.map_xy = f,
             "two_map_yaw" => mp.map_yaw = f,
             "two_map_tau" => mp.map_tau = f,
+            "reloc_fit" => mp.reloc_fit = f,
+            "reloc_scans" => mp.reloc_scans = n,
+            "reloc_yaw" => mp.reloc_yaw = f,
+            "reloc_yaw_step" => mp.reloc_yaw_step = f,
+            "reloc_xy" => mp.reloc_xy = f,
+            "reloc_xy_step" => mp.reloc_xy_step = f,
+            "reloc_gain" => mp.reloc_gain = f,
             _ => return Err(format!("unknown estimator parameter {name}")),
         }
         Ok(())

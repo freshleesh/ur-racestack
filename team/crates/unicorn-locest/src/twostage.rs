@@ -27,6 +27,9 @@ pub struct TwoStage {
     pub last_match: Option<(curve_match::Match, Pose)>,
     /// X_O of the last scan
     pub xo: Pose,
+    /// scans in a row with a poor map fit, recoveries done
+    low: usize,
+    pub relocs: usize,
 }
 
 /// What `TwoStage::scan` needs from the estimator.
@@ -42,7 +45,7 @@ pub struct Inputs<'a> {
 
 impl TwoStage {
     pub fn new(x0_map: Pose) -> Self {
-        Self { lo: LidarOdom::new(), last_t: None, vhist: vec![], x0_map, map: None, n: 0, last_p: vec![], fit: f64::NAN, last_match: None, xo: [0.0; 3] }
+        Self { lo: LidarOdom::new(), last_t: None, vhist: vec![], x0_map, map: None, n: 0, last_p: vec![], fit: f64::NAN, last_match: None, xo: [0.0; 3], low: 0, relocs: 0 }
     }
 
     pub fn last_t(&self) -> Option<f64> {
@@ -52,6 +55,13 @@ impl TwoStage {
     /// T = map <- O (None before the first scan).
     pub fn t_map(&self) -> Option<Pose> {
         self.map.as_ref().map(|m| m.t)
+    }
+
+    /// Test hook: T moved by `corr` (map frame).
+    pub fn kick(&mut self, corr: &Pose) {
+        if let Some(m) = self.map.as_mut() {
+            m.t = compose(corr, &m.t);
+        }
     }
 
     /// The lidar odometry's own speed over its last 0.1 s.
@@ -172,11 +182,47 @@ impl TwoStage {
             if !sub.pts.is_empty() {
                 let m = curve_match::solve(&sub, inp.f, &map.t, &p.curve);
                 let t_before = map.t;
+                let fit_now = if m.used >= p.curve.min_used { curve_match::fit(&sub, inp.f, &m.t) } else { 0.0 };
                 if m.used >= p.curve.min_used {
-                    self.fit = curve_match::fit(&sub, inp.f, &m.t);
+                    self.fit = fit_now;
                     map.update(&m, dt, &p.map);
                 }
                 self.last_match = Some((m, t_before));
+                // recovery
+                let mp = &p.map;
+                if mp.reloc_fit > 0.0 {
+                    self.low = if fit_now < mp.reloc_fit { self.low + 1 } else { 0 };
+                    if self.low >= mp.reloc_scans {
+                        self.low = 0;
+                        let car = compose(&map.t, &xo);
+                        let cur = curve_match::fit(&sub, inp.f, &map.t);
+                        let mut best = (cur, map.t);
+                        let ny = (mp.reloc_yaw / mp.reloc_yaw_step).round() as i32;
+                        let nx = (mp.reloc_xy / mp.reloc_xy_step).round() as i32;
+                        for iy in -ny..=ny {
+                            let dyaw = (f64::from(iy) * mp.reloc_yaw_step).to_radians();
+                            // rotate T about the car: T' = (car + dxy, rotated) composed with the car's pose in O
+                            for ix in -nx..=nx {
+                                for jx in -nx..=nx {
+                                    let target = [car[0] + f64::from(ix) * mp.reloc_xy_step, car[1] + f64::from(jx) * mp.reloc_xy_step, car[2] + dyaw];
+                                    let cand = compose(&target, &inverse(&xo));
+                                    let fc = curve_match::fit(&sub, inp.f, &cand);
+                                    if fc > best.0 {
+                                        best = (fc, cand);
+                                    }
+                                }
+                            }
+                        }
+                        if best.0 >= 0.5 && best.0 >= cur + mp.reloc_gain {
+                            let m2 = curve_match::solve(&sub, inp.f, &best.1, &p.curve);
+                            let p0 = &p.predict;
+                            map.t = if m2.used >= p.curve.min_used { m2.t } else { best.1 };
+                            map.pt = diag([p0.p0_pos * p0.p0_pos, p0.p0_pos * p0.p0_pos, p0.p0_yaw.to_radians().powi(2)]);
+                            self.relocs += 1;
+                            self.fit = curve_match::fit(&sub, inp.f, &map.t);
+                        }
+                    }
+                }
             }
         }
         let map = self.map.as_ref().unwrap();

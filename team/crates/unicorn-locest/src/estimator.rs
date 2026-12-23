@@ -99,6 +99,15 @@ impl Estimator {
         true
     }
 
+    /// Test hook: the whole estimate moved by `corr` (map frame), as a sudden localization error would.
+    pub fn kick(&mut self, corr: &Pose) {
+        self.x = compose(corr, &self.x);
+        self.hist.correct_from(corr, f64::NEG_INFINITY);
+        if let Some(ts) = self.twost.as_mut() {
+            ts.kick(corr);
+        }
+    }
+
     /// Moves the state and the history after t_ref - 0.05 by the correction x_new ⊖ x_old found at t_ref.
     fn apply_correction(&mut self, x_old: &Pose, x_new: &Pose, t_ref: f64) {
         let corr = compose(x_new, &inverse(x_old));
