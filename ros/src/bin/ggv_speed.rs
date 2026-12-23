@@ -7,6 +7,8 @@
 //! The envelope learns all the time; the table is recomputed every `publish_s` s. `acc` / `brk` [m/s^2]: the
 //! profile's longitudinal limits. `lag` [s]: the yaw rate follows the path curvature this much later.
 //! `load_path` / `save_path`: the envelope as CSV (v, left, right) to start from / to write after each update.
+//! `zero_kappa` (bool): also publish an all-zero `/ilc/kappa`, so ff drops a curvature ILC table it still holds from
+//! an earlier run (a "grip envelope only" test, 2026-12-23).
 
 use futures::executor::LocalPool;
 use r2r::std_msgs::msg::{Float64MultiArray, String as StringMsg};
@@ -103,6 +105,12 @@ fn main() -> NodeResult {
         })?;
     }
     let fpub = node.create_publisher::<Float64MultiArray>("/ilc/speed", latched_qos())?;
+    let zero_kappa = unicorn_nodes::node_util::bool_or(&y, "zero_kappa", false);
+    let kpub = node.create_publisher::<Float64MultiArray>("/ilc/kappa", latched_qos())?;
+    if zero_kappa {
+        kpub.publish(&Float64MultiArray { data: std::iter::once(ds).chain(std::iter::repeat(0.0).take(k.len())).collect(), ..Default::default() })?;
+        r2r::log_info!(&lg, "published a zero /ilc/kappa: no curvature ILC in ff");
+    }
     let spub = node.create_publisher::<StringMsg>("/ggv/state", QosProfile::default().keep_last(5))?;
     {
         let s = st.clone();
