@@ -17,6 +17,8 @@ pub struct Raw {
     pub v: f64,
     pub a: f64,
     pub h: f64,
+    /// the wheel speed (the launch assist of two_odo 1)
+    pub wheel: f64,
 }
 
 pub struct Estimator {
@@ -46,7 +48,7 @@ impl Estimator {
 
     /// ① One prediction: raw yaw rate about base z (the bias is removed here), speed, motor current (optional), forward
     /// acceleration without bias and a speed hint (both only recorded for the two-stage odometry; NaN when missing).
-    pub fn predict(&mut self, t: f64, w_raw: f64, v: f64, i_motor: Option<f64>, a: f64, h: f64) {
+    pub fn predict(&mut self, t: f64, w_raw: f64, v: f64, i_motor: Option<f64>, a: f64, h: f64, wheel: f64) {
         let Some(t_prev) = self.t else {
             self.t = Some(t);
             self.hist.push(t, self.x);
@@ -62,7 +64,7 @@ impl Estimator {
             Some(i) if p.wheel_cur => v / (1.0 + p.wheel_c0 + p.wheel_cp * i.max(0.0) + p.wheel_cn * i.min(0.0)),
             _ => v,
         };
-        self.raw.push(Raw { t, w: w_raw, v, a, h });
+        self.raw.push(Raw { t, w: w_raw, v, a, h, wheel });
         if self.raw.len() > 3000 {
             self.raw.drain(..1000);
         }

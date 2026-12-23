@@ -204,13 +204,18 @@ impl Pipeline {
             self.track_bias(t, w, ax, v);
             return None;
         };
+        let wheel = v;
         if e.p.odo.mode != 0 {
             if let Some(ts) = e.twost.as_ref() {
                 v = ts.lo_speed(); // no wheel: prediction and published speed = the lidar odometry's
+                let od = &e.p.odo;
+                if od.mode == 1 && od.launch_frac > 0.0 && wheel < od.launch_vmax {
+                    v = v.max(od.launch_frac * wheel);
+                }
             }
         }
         let a = ax - self.accel_bias.unwrap_or(f64::NAN);
-        e.predict(t, w, v, self.i_motor, a, h);
+        e.predict(t, w, v, self.i_motor, a, h, wheel);
         let mut updates = vec![];
         while let Some(sc) = self.scans.front() {
             if sc.t_ref(e.p.scan.scan_dt) > t {

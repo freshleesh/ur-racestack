@@ -1,6 +1,11 @@
 //! Online grip envelope (2026-12-23, the user's idea): the lateral acceleration the car can hold, per speed bin and
 //! turn side, learned while driving, and the speed profile it allows on a raceline.
 //!
+//! Understeer is judged against the car's own ratio at low load (2026-12-23 test: it turned at ~0.83 of the asked
+//! curvature everywhere, also at 1.3 m/s^2, a steering / model offset, not grip; read as grip it sank the limit to the
+//! 2.0 floor): `base` = running mean of a_y / asked while |asked| is below `low_load` x the limit; understeer =
+//! ratio < `ok_lo` x base with |a_y| at least `near` x the limit; turning as asked = ratio >= `ok_lo` x base.
+//!
 //! Measurement (no accelerometer: nuc14's was unusable on 12-22): a_y = v * yaw rate; asked = v^2 * kappa of the
 //! path ff follows at its preview point, `lag` earlier (bag_1797948123: the yaw follows it 120 ms later with corr 0.69;
 //! ff's commanded curvature, feedback included, only 0.32 at 260 ms). The caller passes both. While the car turns as asked (ratio a_y / asked within `ok_lo..ok_hi`) at a_y above
@@ -25,11 +30,15 @@ pub struct Params {
     pub fall: f64,
     pub margin: f64,
     pub peak_decay: f64,
+    pub low_load: f64,
+    pub near: f64,
+    /// time constant of the baseline ratio [s]
+    pub base_tau: f64,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { v_max: 10.0, dv: 0.5, init: 4.0, min: 2.0, max: 7.0, ay_min: 1.5, ok_lo: 0.85, ok_hi: 1.15, probe: 0.85, rise: 0.10, fall: 1.0, margin: 0.95, peak_decay: 2.0 }
+        Self { v_max: 10.0, dv: 0.5, init: 4.0, min: 2.0, max: 7.0, ay_min: 1.5, ok_lo: 0.85, ok_hi: 1.15, probe: 0.85, rise: 0.10, fall: 1.0, margin: 0.95, peak_decay: 2.0, low_load: 0.6, near: 0.75, base_tau: 5.0 }
     }
 }
 
@@ -43,12 +52,14 @@ pub struct Envelope {
     pub n_us: u64,
     /// recent peak |a_y| per side (left, right)
     peak: (f64, f64),
+    /// the car's usual a_y / asked at low load
+    pub base: f64,
 }
 
 impl Envelope {
     pub fn new(p: Params) -> Self {
         let n = (p.v_max / p.dv).ceil() as usize + 1;
-        Self { left: vec![p.init; n], right: vec![p.init; n], n_ok: 0, n_us: 0, peak: (0.0, 0.0), p }
+        Self { left: vec![p.init; n], right: vec![p.init; n], n_ok: 0, n_us: 0, peak: (0.0, 0.0), base: 1.0, p }
     }
 
     fn bin(&self, v: f64) -> usize {
@@ -83,6 +94,12 @@ impl Envelope {
         }
         let ratio = ay / asked;
         let b = self.bin(v);
+        let lim_here = self.limit(v, asked.signum());
+        if asked.abs() < self.p.low_load * lim_here && ratio.is_finite() {
+            let a = (dt / self.p.base_tau).min(1.0);
+            self.base += (ratio.clamp(0.4, 1.3) - self.base) * a;
+        }
+        let rel = ratio / self.base.max(0.3);
         let p = self.p.clone();
         let peak = if asked > 0.0 { self.peak.0 } else { self.peak.1 };
         let tab = if asked > 0.0 { &mut self.left } else { &mut self.right };
@@ -90,12 +107,12 @@ impl Envelope {
             if i >= tab.len() {
                 return;
             }
-            if ratio < p.ok_lo {
+            if rel < p.ok_lo && ay.abs() >= p.near * tab[i] {
                 let target = (p.margin * peak.max(ay.abs())).max(p.min);
                 if target < tab[i] {
                     tab[i] += (target - tab[i]) * (p.fall * w * dt).min(1.0);
                 }
-            } else if ratio <= p.ok_hi && ay.abs() >= p.probe * tab[i] {
+            } else if rel >= p.ok_lo && rel <= p.ok_hi && ay.abs() >= p.probe * tab[i] {
                 tab[i] = (tab[i] + p.rise * w * dt).min(p.max);
             }
         };
@@ -104,9 +121,9 @@ impl Envelope {
             apply(b - 1, 0.5, tab);
         }
         apply(b + 1, 0.5, tab);
-        if ratio < p.ok_lo {
+        if rel < p.ok_lo && ay.abs() >= p.near * lim_here {
             self.n_us += 1;
-        } else if ratio <= p.ok_hi {
+        } else if rel >= p.ok_lo && rel <= p.ok_hi {
             self.n_ok += 1;
         }
     }
@@ -171,6 +188,22 @@ mod tests {
         }
         let l2 = e.limit(3.0, 1.0);
         assert!(l2 > l + 0.2 && l2 <= 3.1 / 0.85 + 0.01, "{l2}");
+    }
+
+    #[test]
+    fn a_steady_ratio_offset_is_not_grip() {
+        // the car always turns at 0.83 of the asked curvature, at low and medium load: no understeer
+        let mut e = Envelope::new(Params::default());
+        for i in 0..3000 {
+            let asked = 1.6 + (i % 100) as f64 * 0.015; // 1.6 .. 3.1
+            e.update(3.0, 0.83 * asked, asked, 0.02);
+        }
+        assert!(e.limit(3.0, 1.0) > 3.9, "{}", e.limit(3.0, 1.0));
+        // then it really runs out at 3.1 while asked 4.8 (ratio 0.65, well below its usual 0.83)
+        for _ in 0..300 {
+            e.update(3.0, 3.1, 4.8, 0.02);
+        }
+        assert!(e.limit(3.0, 1.0) < 3.4, "{}", e.limit(3.0, 1.0));
     }
 
     #[test]

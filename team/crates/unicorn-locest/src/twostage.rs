@@ -80,7 +80,16 @@ impl TwoStage {
         ts.push(tb);
         let ws: Vec<f64> = ts.iter().map(|&t| at(t, |r| r.w) - inp.b).collect();
         let vs: Vec<f64> = match p.odo.mode {
-            1 => vec![self.lo_speed(); ts.len()],
+            1 => {
+                let lo = self.lo_speed();
+                let od = &p.odo;
+                ts.iter()
+                    .map(|&t| {
+                        let wh = at(t, |r| r.wheel);
+                        if od.launch_frac > 0.0 && wh.is_finite() && wh < od.launch_vmax { lo.max(od.launch_frac * wh) } else { lo }
+                    })
+                    .collect()
+            }
             2 => {
                 // v_lo refers to the middle of its window; integrate a from there over the recorded samples
                 let t_mid = self.vhist.first().map_or(ta, |h| 0.5 * (h.0 + self.vhist[self.vhist.len() - 1].0));

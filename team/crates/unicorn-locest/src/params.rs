@@ -51,6 +51,11 @@ pub struct OdoParams {
     pub sig_wk: f64,
     /// mode 3: the hint only while |yaw rate| <= this [rad/s] (straights), else mode 1
     pub hint_wmax: f64,
+    /// mode 1 launch assist (0 = off): below `launch_vmax` m/s of wheel speed, the speed is at least
+    /// `launch_frac` x the wheel speed. From standstill the LO's own speed is ~0 and it lagged the car by ~4 cm a
+    /// scan for 0.5 s at every launch (2026-12-23 test).
+    pub launch_frac: f64,
+    pub launch_vmax: f64,
 }
 
 /// ③ lidar odometry.
@@ -143,7 +148,7 @@ impl Default for Params {
         Self {
             predict: PredictParams { sig_v0: 0.03, sig_vk: 0.02, sig_lat0: 0.05, sig_latk: 0.03, sig_w0: 0.03, sig_wk: 0.03, p0_pos: 0.05, p0_yaw: 1.0, wheel_cur: true, wheel_c0: -0.038, wheel_cp: 0.0032, wheel_cn: 0.0034 },
             scan: ScanParams { min_range: 0.15, max_range: 12.0, beam_step: 4, deskew: true, use_scan: true, scan_dt: 0.0 },
-            odo: OdoParams { mode: 1, pred_sig: 0.5, sig_w0: 0.012, sig_wk: 0.005, hint_wmax: 1e9 },
+            odo: OdoParams { mode: 1, pred_sig: 0.5, sig_w0: 0.012, sig_wk: 0.005, hint_wmax: 1e9, launch_frac: 0.0, launch_vmax: 3.0 },
             lo: LoParams {
                 sub_t: 5.0,
                 sub_l: 7.0,
@@ -251,6 +256,8 @@ impl Params {
             "odo_sig_w0" => od.sig_w0 = f,
             "odo_sig_wk" => od.sig_wk = f,
             "two_hint_wmax" => od.hint_wmax = f,
+            "two_launch_frac" => od.launch_frac = f,
+            "two_launch_vmax" => od.launch_vmax = f,
             // ③ lidar odometry
             "two_sub_T" | "two_sub_t" => lo.sub_t = f,
             "two_sub_L" | "two_sub_l" => lo.sub_l = f,
