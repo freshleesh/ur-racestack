@@ -1,6 +1,9 @@
 //! Online grip envelope (2026-12-23, the user's idea): the lateral acceleration the car can hold, per speed bin and
 //! turn side, learned while driving, and the speed profile it allows on a raceline.
 //!
+//! Tracking error gate (2026-12-23 test: the limit rose while |e| stayed 12-15 cm): the limit only rises while the
+//! car is within `e_ok` of its line, and a sample beyond `e_bad` counts as running out of grip like understeer.
+//!
 //! Understeer is judged against the car's own ratio at low load (2026-12-23 test: it turned at ~0.83 of the asked
 //! curvature everywhere, also at 1.3 m/s^2, a steering / model offset, not grip; read as grip it sank the limit to the
 //! 2.0 floor): `base` = running mean of a_y / asked while |asked| is below `low_load` x the limit; understeer =
@@ -34,11 +37,13 @@ pub struct Params {
     pub near: f64,
     /// time constant of the baseline ratio [s]
     pub base_tau: f64,
+    pub e_ok: f64,
+    pub e_bad: f64,
 }
 
 impl Default for Params {
     fn default() -> Self {
-        Self { v_max: 10.0, dv: 0.5, init: 4.0, min: 2.0, max: 7.0, ay_min: 1.5, ok_lo: 0.85, ok_hi: 1.15, probe: 0.85, rise: 0.10, fall: 1.0, margin: 0.95, peak_decay: 2.0, low_load: 0.6, near: 0.75, base_tau: 5.0 }
+        Self { v_max: 10.0, dv: 0.5, init: 4.0, min: 2.0, max: 7.0, ay_min: 1.5, ok_lo: 0.85, ok_hi: 1.15, probe: 0.85, rise: 0.10, fall: 1.0, margin: 0.95, peak_decay: 2.0, low_load: 0.6, near: 0.75, base_tau: 5.0, e_ok: f64::INFINITY, e_bad: f64::INFINITY }
     }
 }
 
@@ -77,6 +82,11 @@ impl Envelope {
 
     /// One sample: speed, measured a_y (v * yaw rate), asked a_y (v^2 * path curvature, delayed), dt [s].
     pub fn update(&mut self, v: f64, ay: f64, asked: f64, dt: f64) {
+        self.update_e(v, ay, asked, 0.0, dt)
+    }
+
+    /// As `update`, with the car's lateral error from its line [m] (the tracking gate).
+    pub fn update_e(&mut self, v: f64, ay: f64, asked: f64, e: f64, dt: f64) {
         if v < 0.5 || dt <= 0.0 {
             return;
         }
@@ -100,6 +110,8 @@ impl Envelope {
             self.base += (ratio.clamp(0.4, 1.3) - self.base) * a;
         }
         let rel = ratio / self.base.max(0.3);
+        let wide = e.abs() > self.p.e_bad;
+        let tight = e.abs() <= self.p.e_ok;
         let p = self.p.clone();
         let peak = if asked > 0.0 { self.peak.0 } else { self.peak.1 };
         let tab = if asked > 0.0 { &mut self.left } else { &mut self.right };
@@ -107,12 +119,12 @@ impl Envelope {
             if i >= tab.len() {
                 return;
             }
-            if rel < p.ok_lo && ay.abs() >= p.near * tab[i] {
+            if (rel < p.ok_lo || wide) && ay.abs() >= p.near * tab[i] {
                 let target = (p.margin * peak.max(ay.abs())).max(p.min);
                 if target < tab[i] {
                     tab[i] += (target - tab[i]) * (p.fall * w * dt).min(1.0);
                 }
-            } else if rel >= p.ok_lo && rel <= p.ok_hi && ay.abs() >= p.probe * tab[i] {
+            } else if tight && rel >= p.ok_lo && rel <= p.ok_hi && ay.abs() >= p.probe * tab[i] {
                 tab[i] = (tab[i] + p.rise * w * dt).min(p.max);
             }
         };

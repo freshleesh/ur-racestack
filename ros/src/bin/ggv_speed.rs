@@ -7,6 +7,7 @@
 //! The envelope learns all the time; the table is recomputed every `publish_s` s. `acc` / `brk` [m/s^2]: the
 //! profile's longitudinal limits. `lag` [s]: the yaw rate follows the path curvature this much later.
 //! `load_path` / `save_path`: the envelope as CSV (v, left, right) to start from / to write after each update.
+//! `e_ok` / `e_bad` [m]: the limit rises only within `e_ok` of the line; beyond `e_bad` counts as out of grip.
 //! `zero_kappa` (bool): also publish an all-zero `/ilc/kappa`, so ff drops a curvature ILC table it still holds from
 //! an earlier run (a "grip envelope only" test, 2026-12-23).
 
@@ -54,6 +55,8 @@ fn main() -> NodeResult {
         rise: f64_or(&y, "rise", d.rise),
         fall: f64_or(&y, "fall", d.fall),
         margin: f64_or(&y, "margin", d.margin),
+        e_ok: f64_or(&y, "e_ok", d.e_ok),
+        e_bad: f64_or(&y, "e_bad", d.e_bad),
         ..d
     };
     let (acc, brk) = (f64_or(&y, "acc", 5.0), f64_or(&y, "brk", 6.0));
@@ -101,7 +104,7 @@ fn main() -> NodeResult {
             }
             let (v, yaw) = (d[8], d[9]);
             let asked = v * v * st.hist[0].1;
-            st.env.update(v, v * yaw, asked, dt);
+            st.env.update_e(v, v * yaw, asked, d[0], dt);
         })?;
     }
     let fpub = node.create_publisher::<Float64MultiArray>("/ilc/speed", latched_qos())?;

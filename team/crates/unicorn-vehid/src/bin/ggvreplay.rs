@@ -14,7 +14,7 @@ fn main() {
     };
     let num = |k: &str, d: f64| a.iter().position(|x| x == k).and_then(|i| a.get(i + 1)).and_then(|v| v.parse().ok()).unwrap_or(d);
     let (acc, brk) = (num("--acc", 3.0), num("--brk", 6.0));
-    let mut env = Envelope::new(Params { init: num("--init", 4.0), ..Default::default() });
+    let mut env = Envelope::new(Params { init: num("--init", 4.0), rise: num("--rise", 0.1), e_ok: num("--e-ok", f64::INFINITY), e_bad: num("--e-bad", f64::INFINITY), ..Default::default() });
     let mut rows: Vec<(f64, [f64; 11])> = vec![];
     for_each(&bag, &["/ff/debug"], |_, t, m| {
         let Some(mut c) = Cdr::new(m) else { return };
@@ -52,7 +52,7 @@ fn main() {
                 over_before += 1;
             }
         }
-        env.update(v, v * yaw, asked, dt);
+        env.update_e(v, v * yaw, asked, r[0], dt);
         if t - t_print >= 10.0 {
             t_print = t;
             let row: Vec<String> = [2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0].iter().map(|&v| format!("{:.2}/{:.2}", env.limit(v, 1.0), env.limit(v, -1.0))).collect();
