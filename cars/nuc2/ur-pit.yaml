@@ -45,6 +45,7 @@ slots:
     name: 2D lidar
     layer: low_level
     active: hokuyo
+    autostart: true   # nuc2: up at boot, so the scan is in the board right away (2026-12-23)
     description: "/scan: Hokuyo UST (192.168.0.15, PC 192.168.0.10 on enp86s0), 270 deg, 40 Hz."
     variants:
       - id: hokuyo
@@ -59,9 +60,17 @@ slots:
   - id: localization
     name: Localization
     layer: state
-    active: locest
+    active: fixed
+    autostart: true   # nuc2: the scan-view pose at boot; pick locest here once there is a map of the track
     description: "Pose in the map frame on /car_state/odom. locest (UNICORN 2027, curve map + lidar-odometry submap) or racestack's 2D SLAM (Cartographer port). Switch here: the board restarts what reads /car_state/odom."
     variants:
+      - id: fixed
+        name: None (car fixed at the origin, scan view)
+        description: "No localization: /car_state/odom = the car at the origin (50 Hz, current stamps), so the board draws the lidar around the car in base_link. Do not drive in autodrive with it: controllers would believe the car stands still at the origin."
+        nodes: [scan_view_pose]
+        launch: [ros2, topic, pub, -r, "50", --node-name, scan_view_pose, /car_state/odom, nav_msgs/msg/Odometry, "{header: {stamp: now, frame_id: map}, child_frame_id: base_link, pose: {pose: {orientation: {w: 1.0}}}}"]
+        provides:
+          - {topic: /car_state/odom, type: nav_msgs/msg/Odometry, hz: 50}
       - id: slam
         name: 2D SLAM (racestack)
         description: "racestack slam_node on /scan. slam_mode mapping builds a map (Map tools > Save SLAM map as); localization uses maps/${map}/${map}.pbstream. Not set up for this car's IMU mount (see README)."
@@ -214,6 +223,7 @@ modules:
     description: VESC driver (by-id port), ackermann to VESC, wheel odometry, the VESC's IMU (/vesc/sensors/imu, frame vesc_imu). Needs the main battery.
     nodes: [vesc_driver_node, ackermann_to_vesc_node, vesc_to_odom_node]
     launch: [ros2, launch, /work/unicorn-rs/cars/nuc2/sensors/vesc.launch.xml]
+    autostart: true   # nuc2: manual drive with the laptop pad right after boot
     grace_s: 10
     provides:
       - {topic: /vesc/odom, type: nav_msgs/msg/Odometry, hz: 50}
@@ -225,6 +235,7 @@ modules:
     description: base_link to laser (Hokuyo) and vesc_imu (nuc2 native sensors_tf.yaml).
     nodes: [tf_laser, tf_vesc_imu]
     launch: [ros2, launch, /work/unicorn-rs/cars/nuc2/sensors/tf.launch.xml]
+    autostart: true
     provides:
       - {topic: /tf_static, type: tf2_msgs/msg/TFMessage, latched: true}
   - id: track
@@ -281,6 +292,7 @@ modules:
     description: "racestack drive_gate, real-car mode (fail-closed), auto_engage toggle: RB press = autodrive on (controller command, capped at max_auto_speed), next RB press = off; LB held = manual (left stick speed up to joy_max_speed, right stick steering) and cancels autodrive; pad silent, stale command or stale localization/scan = zeros and autodrive off (a new RB press needed). Stopping = speed 0 at once: the VESC brakes as hard as its speed PID allows. Stop the gate before a bench button."
     nodes: [simple_mux]
     launch: [ros2, launch, unicorn_nodes, board_gate.launch.xml, "sim:=false", "vehicle:=CAR", "max_auto_speed:=${max_auto_speed}", "joy_max_speed:=${joy_max_speed}", "auto_engage:=toggle"]
+    autostart: true   # nuc2: LB held = manual drive at boot (the pad: cars/nuc2/laptop_joy.sh on the laptop)
     requires: [/vesc/high_level/ackermann_cmd, /joy]   # the pad: RB toggles autodrive, LB manual
     provides:
       - {topic: /vesc/ackermann_cmd, type: ackermann_msgs/msg/AckermannDriveStamped, hz: 40}
